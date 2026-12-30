@@ -32,6 +32,7 @@ export class Live extends EventTarget {
   start(opts) {
     window.sessionStarts++; this.opts=opts; this.emit("state","connecting"); this.emit("state","ready");
   }
+  hear(track){this.output=track; (this.swaps??=[]).push(!!track)}
   listen(on){this.listening=on}
   stop(){this.stopped=true;this.stopSaying()}
   startSigning(){this.startCount=(this.startCount||0)+1}
@@ -80,6 +81,7 @@ class Interface(unittest.TestCase):
         self.key = True
         self.clip = None
         self.fake = True
+        self.lips = "off"
         self.pairing = {"url": "", "qr": ""}
         phone = self._testMethodName.startswith("test_phone")
         self.ctx = self.browser.new_context(has_touch=phone, is_mobile=phone,
@@ -119,8 +121,8 @@ class Interface(unittest.TestCase):
         if self.fake and url == URL + "/live.js":
             return route.fulfill(content_type="text/javascript", body=FAKE)
         if url == URL + "/api/status":
-            return route.fulfill(json={"live": self.key, "sample_signer": bool(self.clip)})
-        if url == URL + "/sample-signer.mp4" and not real_pose:
+            return route.fulfill(json={"live": self.key, "sample_signer": bool(self.clip), "lips": self.lips})
+        if url == URL + "/sample-signer.mp4" and not real_pose and self._testMethodName != "test_lip_face_worker":
             if self.clip is None:
                 self.errors.append("Requested the missing clip")
                 return route.abort()
@@ -521,6 +523,324 @@ class Interface(unittest.TestCase):
         self.assertEqual(p.evaluate("bothways.live.afterDelay"), "live")
         self.assertTrue(p.evaluate("bothways.live.watched[0].readyState==='ended'"))
         p.tap("#end")
+
+    def test_lip_windows(self):
+        result = self.page.evaluate("""async () => {
+          const {windows} = await import('/lips.js');
+          let time=0, failed=0, ends=[], sizes=[], status=200, cost=500;
+          performance.now=()=>time;
+          window.fetch=async (url,{body})=>{
+            if(url!=='/api/lips') throw Error();
+            time+=cost;
+            const size=body.length/(1280+112*112);
+            sizes.push(size);
+            return new Response(body.slice(0,size*1280), {status});
+          };
+          const make=()=>windows({postMessage:({end})=>ends.push(end/640)},()=>failed++);
+          let queue=make(), frame=0;
+          async function send(count) {
+            for(let i=0;i<count;i++) await queue.push({end:++frame*640,pcm:new Int16Array(640),image:new Uint8Array(12544)});
+          }
+          await send(50);
+          status=429; await send(14);
+          status=200; await send(14);
+          cost=1000; await send(42);
+          const slow=failed;
+          queue=make(); frame=0; status=503; await send(50);
+          return [sizes,ends,slow,failed];
+        }""")
+        self.assertEqual(result, [[50,50,64,50,50,50,50],[50,78,92,106,120],1,2])
+
+    def test_phone_lip_rules(self):
+        self.lips = "ready"
+        p = self.page
+        p.route(URL+"/lips.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+          export function createLips({notify}) {
+            window.hint = notify;
+            notify("active",{});
+            return {stop(){window.stops=(window.stops||0)+1}};
+          }
+        """))
+        self.go()
+        self.cameras()
+        self.begin()
+        expect(p.locator("#state")).to_have_text("They speak")
+        self.emit("noisy",True)
+        expect(p.locator("#noise")).to_contain_text("Reading lips")
+        p.evaluate("hint('lost')")
+        expect(p.locator("#noise")).to_have_text("Keep their face in the picture.")
+        self.assertFalse(p.evaluate("!!bothways.live.output"))
+        p.evaluate("hint('active',{})")
+        self.emit("noisy",False)
+        p.evaluate("hint('quiet')")
+        self.assertTrue(p.evaluate("!!bothways.live.output"))
+        p.evaluate("const now=performance.now();performance.now=()=>now+20100")
+        self.assertTrue(p.evaluate("!!bothways.live.output"))
+        p.evaluate("hint('quiet')")
+        expect(p.locator("#noise")).to_be_empty()
+        self.assertFalse(p.evaluate("!!bothways.live.output"))
+        self.emit("noisy",True)
+        expect(p.locator("#noise")).to_contain_text("Reading lips")
+        p.evaluate("hint('failed')")
+        expect(p.locator("#noise")).to_contain_text("Hold the phone closer")
+        self.assertFalse(p.evaluate("!!bothways.live.output"))
+        self.emit("heard",dict(id=1,text="Hello",final=True))
+        self.assertEqual(p.evaluate("stops"),2)
+        p.tap("#end")
+
+    def test_phone_lip_large_text(self):
+        self.lips = "ready"
+        p = self.page
+        self.go()
+        p.set_viewport_size(dict(width=320,height=568))
+        p.emulate_media(color_scheme="dark")
+        p.evaluate("document.styleSheets[0].insertRule('html {font-size:200%}')")
+        self.cameras()
+        p.click("#startLive")
+        p.click("#agree")
+        self.assertTrue(p.locator("#consent").evaluate("e=>e.scrollWidth<=e.clientWidth"))
+        p.locator("#yes").scroll_into_view_if_needed()
+        self.shot("lip-large-consent")
+        p.click("#yes")
+        expect(p.locator("#state")).to_have_text("They speak")
+        p.click("#options")
+        p.locator("#lipMode").focus()
+        self.shot("lip-large-options")
+        self.assertTrue(p.locator("#settings").evaluate("e=>e.scrollWidth<=e.clientWidth"))
+        self.assertGreaterEqual(p.locator("#lipMode").bounding_box()["height"],48)
+        p.keyboard.press("Escape")
+        self.fit()
+
+    @unittest.skipUnless((HERE.parent/"static/sample-signer.mp4").is_file(), "Optional generated signer clip absent")
+    def test_lip_face_worker(self):
+        result = self.page.evaluate("""async () => {
+          const v=document.createElement("video");
+          v.src="/sample-signer.mp4";
+          await new Promise(resolve=>v.onloadeddata=resolve);
+          await new Promise(resolve=>{ v.onseeked=resolve; v.currentTime=.4; });
+          const canvas=new OffscreenCanvas(320,Math.round(320*v.videoHeight/v.videoWidth));
+          canvas.getContext("2d").drawImage(v,0,0,320,canvas.height);
+          const worker=new Worker("/pose-worker.js?face");
+          return new Promise(resolve=>{
+            worker.onmessage=({data})=>{
+              if(data==="ready") {
+                const image=canvas.transferToImageBitmap();
+                worker.postMessage({image,time:10},[image]);
+              } else {
+                worker.terminate();
+                resolve(data.points?.[0]?.length || 0);
+              }
+            };
+            setTimeout(()=>resolve(0),30000);
+          });
+        }""")
+        self.assertGreaterEqual(result,468)
+
+    def test_lip_live_mute(self):
+        self.fake = False
+        self.go()
+        result = self.page.evaluate("""async () => {
+          const live=bothways.live, media=await navigator.mediaDevices.getUserMedia({audio:true});
+          const [mic]=media.getAudioTracks(), clean=mic.clone(), sender={replaceTrack(track){this.track=track}};
+          window.RTCPeerConnection=class {
+            iceGatheringState="complete";
+            createDataChannel(){return {}}
+            addTrack(t){if(t.kind==="audio"){sender.track=t;return sender}return {}}
+            createOffer(){} setLocalDescription(){} addEventListener(){} close(){}
+            localDescription={sdp:""};setRemoteDescription(){}
+          };
+          window.fetch=async url => url==="/api/session" ? Response.json({ice_servers:[]}) :
+            new Response("",{status:201,headers:{Location:"/mock"}});
+          window.Audio=class { play(){return Promise.resolve()} pause(){} };
+          await live.start({stream:media});
+          await live.hear(clean);
+          const states=[sender.track===clean];
+          live.listen(false);
+          states.push(mic.enabled,clean.enabled);
+          live.listen(true);
+          states.push(mic.enabled,clean.enabled);
+          const voice=live.say("Test");
+          states.push(mic.enabled,clean.enabled);
+          live.listen(false);
+          live.stopSaying();
+          await voice;
+          await new Promise(r=>setTimeout(r,400));
+          await live.hear(null);
+          states.push(sender.track===mic,mic.enabled);
+          live.listen(true);
+          states.push(mic.enabled);
+          await live.stop();
+          mic.stop();clean.stop();
+          return states;
+        }""")
+        self.assertEqual(result, [True,False,False,True,True,False,False,True,False,True])
+
+    def test_lip_signal(self):
+        results = self.page.evaluate("""async () => {
+          const { Timeline, FRAME, DELAY } = await import('/lip-audio.js');
+          const line = new Timeline(), input = new Int16Array(20 * 16000);
+          let seed = 193, random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+          for(let i=0;i<input.length;i++) input[i] = Math.floor(random()*65536)-32768;
+          let next = 50, reply, errors = 0, replies = 0, late = 0;
+          for(let f=0; f<500+DELAY/FRAME; f++) {
+            if(reply && f>=reply.at) {
+              line.patch(reply);
+              replies++;
+              reply = null;
+            }
+            if(f>=next && !reply && f<=500) {
+              const end=f*FRAME, count=Math.min(75, 50+f-next), delay=Math.floor(random()*35);
+              if(delay>26) late++;
+              reply={at:f+delay, end, pcm:input.slice(end-count*FRAME,end)};
+              next=f+15;
+            }
+            const raw = Float32Array.from(input.subarray(f*FRAME,(f+1)*FRAME), v=>v/32768);
+            const out = new Float32Array(FRAME);
+            line.process(raw, out);
+            for(let i=0;i<FRAME;i++)
+              if(out[i]*32768 !== (input[f*FRAME+i-DELAY] || 0)) errors++;
+          }
+          // Check a changed answer too, so a plain passthrough cannot pass.
+          const t = new Timeline(), end=50*FRAME;
+          t.process(new Float32Array(end),new Float32Array(end));
+          t.patch({end,pcm:new Int16Array(end).fill(16384)});
+          t.patch({end:end+15*FRAME,pcm:new Int16Array(end).fill(-16384)});
+          return [errors,replies,late,...[30*FRAME,40*FRAME-81,50*FRAME,55*FRAME].map(n=>t.ring[n])];
+        }""")
+        self.assertEqual(results[0], 0)
+        self.assertGreater(results[1], 12)
+        self.assertGreater(results[2], 0)
+        self.assertEqual(results[3:], [.5, 0, -.5, 0])
+
+    def test_lip_crop(self):
+        result = self.page.evaluate("""async () => {
+          const {mouth,crop,follow}=await import('/lips.js');
+          const points=[];
+          for (const i of [33,133,362,263]) points[i]={x:.3,y:.1};
+          points[13]={x:.45,y:.48}; points[14]={x:.45,y:.52};
+          const box=mouth(points,200,100), other={x:300,y:0,side:180};
+          const c=new OffscreenCanvas(112,112).getContext('2d');
+          c.fillStyle='red';c.fillRect(0,0,56,112);
+          c.fillStyle='lime';c.fillRect(56,0,56,112);
+          const dst=new OffscreenCanvas(112,112).getContext('2d');
+          const grey=crop(dst,c.canvas,{x:-10,y:0,side:112});
+          const slightly={...box,x:box.x+10};
+          return [box,grey[0],grey[20],grey[90],follow([other,box]).side,
+                  follow([other,slightly],box,100).x,!!follow([other],box,110)];
+        }""")
+        self.assertAlmostEqual(result[0]["side"], 102.5)
+        self.assertAlmostEqual(result[0]["x"], 38.75)
+        self.assertAlmostEqual(result[0]["y"], 50-.555*102.5)
+        self.assertEqual(result[1:5], [110,76,150,180])
+        self.assertTrue(38.75 < result[5] < 48.75)
+        self.assertFalse(result[6])
+
+    def test_phone_lips(self):
+        self.lips = "ready"
+        p = self.page
+        self.go()
+        self.cameras()
+        requests = []
+        def echo(route):
+            data = route.request.post_data_buffer
+            count, remainder = divmod(len(data), 1280 + 112*112)
+            self.assertEqual(remainder, 0)
+            self.assertTrue(50 <= count <= 75)
+            self.assertGreater(len(set(data[1280*count:])), 8)
+            requests.append(count)
+            route.fulfill(body=data[:1280*count],content_type="application/octet-stream")
+        p.route(URL+"/api/lips",echo)
+        self.ctx.route("**/pose-worker.js?face", lambda r: r.fulfill(content_type="text/javascript", body="""
+          postMessage("ready");
+          onmessage=({data:{image,time}})=>{
+            image.close();
+            const p=Array(478).fill({x:.5,y:.28});
+            p[13]=p[14]={x:.5,y:.56};
+            postMessage({points:[p],time});
+          };
+        """))
+        p.click("#startLive")
+        expect(p.locator("#picture")).to_contain_text("mouth pictures")
+        p.click("#agree")
+        self.assertIn("mouth pictures",p.evaluate("prompts[0]"))
+        self.no_requests()
+        for w,h in [(390,844),(320,568),(844,390)]:
+            p.set_viewport_size(dict(width=w,height=h))
+            p.emulate_media(color_scheme="dark" if w==320 else "light")
+            self.shot(f"lip-question-{w}")
+        p.click("#details")
+        expect(p.locator("#picture")).to_contain_text("Sign-Speak gets your voice, never your picture")
+        p.click("#back")
+        p.click("#yes")
+        expect(p.locator("#state")).to_have_text("They speak")
+        self.assertFalse(p.evaluate("!!bothways.live.swaps"))
+        self.emit("noisy",True)
+        expect(p.locator("#noise")).to_contain_text("Reading lips")
+        self.assertTrue(p.evaluate("bothways.live.output.kind==='audio'"))
+        with p.expect_response(URL+"/api/lips",timeout=6000):
+            pass
+        self.assertEqual(requests[0],50)
+        p.evaluate("document.querySelector('#preview').pause()")
+        expect(p.locator("#noise")).to_have_text("Keep their face in the picture.")
+        self.assertFalse(p.evaluate("!!bothways.live.output"))
+        p.evaluate("document.querySelector('#preview').play()")
+        expect(p.locator("#noise")).to_contain_text("Reading lips")
+        self.emit("heard",dict(id=1,text="When would you like to bring it in?",final=False))
+        self.phone_views("lips")
+        p.tap("#options")
+        expect(p.locator("#lipMode")).to_have_value("auto")
+        p.tap("#mute")
+        self.assertTrue(p.evaluate("!bothways.live.output && !bothways.live.opts.stream.getAudioTracks()[0].enabled"))
+        before=len(requests)
+        p.wait_for_timeout(800)
+        self.assertEqual(len(requests),before)
+        p.tap("#mute")
+        expect(p.locator("#noise")).to_contain_text("Reading lips")
+        p.select_option("#lipMode","off")
+        expect(p.locator("#noise")).to_contain_text("Hold the phone closer")
+        self.emit("noisy",False)
+        p.select_option("#lipMode","always")
+        expect(p.locator("#noise")).to_contain_text("Reading lips")
+        p.tap("#options")
+        p.tap("#turn")
+        expect(p.locator("#turn")).to_have_text("Cancel")
+        self.assertFalse(p.evaluate("!!bothways.live.output"))
+        p.tap("#turn")
+        expect(p.locator("#noise")).to_contain_text("Reading lips")
+        self.emit("signed",dict(text="Please wait."))
+        self.assertFalse(p.evaluate("!!bothways.live.output"))
+        p.evaluate("bothways.live.finish(true)")
+        expect(p.locator("#noise")).to_contain_text("Reading lips")
+        p.tap("#end")
+        expect(p.locator("#lipLabel")).to_be_hidden()
+        self.assertFalse(p.evaluate("!!bothways.live.output"))
+
+    def test_phone_lips_unavailable(self):
+        p = self.page
+        self.lips = "loading"
+        self.go()
+        self.cameras()
+        p.click("#startLive")
+        self.lips = "ready"
+        p.click("#agree")
+        self.assertNotIn("mouth",p.evaluate("prompts[0]"))
+        p.click("#details")
+        expect(p.locator("#picture")).to_contain_text("stays on this phone")
+        p.click("#back")
+        p.click("#yes")
+        expect(p.locator("#state")).to_have_text("They speak")
+        self.emit("noisy",True)
+        p.tap("#options")
+        expect(p.locator("#lipLabel")).to_be_hidden()
+        expect(p.locator("#noise")).to_contain_text("Hold the phone closer")
+        self.assertFalse(p.evaluate("!!bothways.live.swaps"))
+        p.tap("#end")
+        self.go()
+        p.click("#startLive")
+        p.click("#byText")
+        p.tap("#options")
+        expect(p.locator("#lipLabel")).to_be_hidden()
+        self.assertEqual(p.evaluate("mediaRequests"),0)
 
     def test_pose_logic(self):
         results = self.page.evaluate("""async () => {

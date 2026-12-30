@@ -6,6 +6,7 @@
 //   live.addEventListener("working", e => e.detail)  true while a signed sentence is being translated
 //   live.addEventListener("signed",  e => e.detail)  { id, text, unsure }   one finished sentence, translated from ASL
 //   live.addEventListener("heard",   e => e.detail)  { id, text, final }    speech so far; same id = same sentence, replace it
+//   live.addEventListener("mic",     e => e.detail)  true when listening, false during voice playback or a pause
 //   live.addEventListener("noisy",   e => e.detail)  true when the voice hardly stands out from the background
 //   live.addEventListener("problem", e => e.detail)  a sentence for the user; the session has ended if state is "ended"
 //   await live.start({ stream, handsFree })          stream: camera (and microphone) tracks
@@ -13,6 +14,7 @@
 //                                                  With handsFree false a sentence starts with the camera and ends with null.
 //   live.startSigning() / live.stopSigning()         only when handsFree is false
 //   await live.say(text)                             speaks aloud; the microphone is off meanwhile, so it does not hear itself
+//   await live.hear(track)                          send cleaned sound, or null for the original microphone
 //   live.stopSaying()   live.listen(on)   await live.stop()
 
 const HOST = "https://api.sign-speak.com";
@@ -23,7 +25,7 @@ const QUIET = -50, CLEAR = 12;
 const NOT_SIGNED = /^(pause\.?|captioned by .*|question \d+:?|uestion \d+:?)$/i;
 
 export class Live extends EventTarget {
-  #sender; #blank; #watching = true; #signing = false; #handsFree = true; #meter;
+  #mic; #audioSender; #sender; #blank; #watching = true; #signing = false; #handsFree = true; #meter;
   #pc; #channel; #url; #secret; #audio; #cancelSpeech; #timer; #workTimer;
   #ended = true; #listening = true; #speaking = 0;
   state = "ended";
@@ -55,7 +57,9 @@ export class Live extends EventTarget {
       };
       // Sign-Speak reads the first media section as audio, the second as video.
       const [mic] = stream.getAudioTracks(), [camera] = stream.getVideoTracks();
-      mic ? pc.addTrack(mic, stream) : pc.addTransceiver("audio");
+      this.#mic = mic;
+      if (mic) this.#audioSender = pc.addTrack(mic, stream);
+      else pc.addTransceiver("audio");
       this.#watching = !!camera;
       this.#sender = pc.addTrack(camera || this.#black(), stream);
       if (mic) this.#listenForNoise(mic);
@@ -153,13 +157,23 @@ export class Live extends EventTarget {
 
   startSigning() { this.#send({ type: "slr.start" }); }
   stopSigning() { this.#send({ type: "slr.stop" }); }
-  listen(on) { this.#listening = on; if (!this.#speaking) this.#send({ type: on ? "asr.unmute" : "asr.mute" }); }
+  async hear(track) {
+    if (track) track.enabled = this.#listening && !this.#speaking;
+    await this.#audioSender?.replaceTrack(track ?? this.#mic);
+  }
+  #gate() {
+    const on = this.#listening && !this.#speaking;
+    if (this.#mic) this.#mic.enabled = on;
+    if (this.#audioSender?.track) this.#audioSender.track.enabled = on;
+    this.#emit("mic", on);
+  }
+  listen(on) { this.#listening = on; this.#gate(); if (!this.#speaking) this.#send({ type: on ? "asr.unmute" : "asr.mute" }); }
 
   // Resolves to true when it was spoken to the end.
   async say(text, voice) {
     this.stopSaying();
     let cancelled = false; this.#cancelSpeech = () => { cancelled = true; };
-    this.#speaking++; this.#send({ type: "asr.mute" });
+    this.#speaking++; this.#gate(); this.#send({ type: "asr.mute" });
     let url;
     try {
       const response = await post("/api/speak", { text, voice });
@@ -174,7 +188,7 @@ export class Live extends EventTarget {
       });
     } finally {
       if (url) URL.revokeObjectURL(url);
-      setTimeout(() => { if (!--this.#speaking && this.#listening) this.#send({ type: "asr.unmute" }); }, 350);
+      setTimeout(() => { if (!--this.#speaking) this.listen(this.#listening); }, 350);
     }
   }
   stopSaying() { this.#cancelSpeech?.(); this.#cancelSpeech = null; }
@@ -182,6 +196,7 @@ export class Live extends EventTarget {
   #fail(message) { this.stop(); this.#emit("problem", message); }
   #hangUp() {
     if (this.#url) fetch(this.#url, { method: "DELETE", keepalive: true, headers: { Authorization: "Bearer " + this.#secret } }).catch(() => {});
+    this.#audioSender = this.#mic = null;
     this.#meter?.(); this.#meter = null;
     if (this.#blank) { clearInterval(this.#blank.timer); this.#blank.track.stop(); this.#blank = null; }
     this.#pc?.close(); this.#sender = this.#pc = this.#channel = this.#url = this.#secret = null;

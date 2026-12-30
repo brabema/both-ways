@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import lips
 import phone
 
 HERE = Path(__file__).resolve().parent
@@ -56,7 +57,7 @@ REASONS = {401: "The Sign-Speak key was not accepted.", 402: "The Sign-Speak acc
 
 
 def create_app(key: str | None = None, transport: httpx.AsyncBaseTransport | None = None,
-               code: str = "", phone_url: str = "") -> FastAPI:
+               code: str = "", phone_url: str = "", hearing: lips.Lips | None = None) -> FastAPI:
     """code: only a browser that brought this code gets in (the phone's side). phone_url: shown as a QR code on this computer."""
     key = read_key() if key is None else key
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -108,7 +109,8 @@ def create_app(key: str | None = None, transport: httpx.AsyncBaseTransport | Non
 
     @app.get("/api/status")
     async def status():
-        return {"live": bool(key), "sample_signer": (HERE / "static" / "sample-signer.mp4").is_file()}
+        return {"live": bool(key), "sample_signer": (HERE / "static" / "sample-signer.mp4").is_file(),
+                "lips": hearing.state if hearing else "off"}
 
     @app.get("/api/phone")
     async def phone_link(request: Request):
@@ -128,6 +130,23 @@ def create_app(key: str | None = None, transport: httpx.AsyncBaseTransport | Non
         r = await ask("/audio/speech", {"model": "tts.1", "voice": voice, "input": body.text})
         return Response(r.content, media_type="audio/mpeg")
 
+    @app.post("/api/lips")
+    async def clean(request: Request):
+        """The last seconds of sound and mouth pictures in, the sound of only that mouth out. See lips.Lips.clean."""
+        if not hearing or hearing.state != "ready":
+            raise HTTPException(503, "Not available.")
+        body, limit = bytearray(), lips.LONGEST * lips.FRAME_BYTES
+        async for part in request.stream():
+            body += part
+            if len(body) > limit:
+                raise HTTPException(413, "Too long.")
+        if len(body) % lips.FRAME_BYTES or len(body) < lips.SHORTEST * lips.FRAME_BYTES:
+            raise HTTPException(422, "Wrong length.")
+        voice = await asyncio.to_thread(hearing.clean, bytes(body))
+        if voice is None:
+            raise HTTPException(429, "Busy.")
+        return Response(voice, media_type="application/octet-stream")
+
     @app.get("/")
     async def home():
         return FileResponse(HERE / "static" / "index.html")
@@ -142,15 +161,16 @@ def create_app(key: str | None = None, transport: httpx.AsyncBaseTransport | Non
 
 async def serve(port: int, with_phone: bool):
     import uvicorn
-    key, servers, url = read_key(), [], ""
+    key, servers, url, hearing = read_key(), [], "", lips.Lips()
+    hearing.start()
     if with_phone:
         ip, code = phone.address(), secrets.token_urlsafe(9)
         cert, cert_key = phone.certificate(ip)
         url = f"https://{ip}:{port + 1}/?code={code}"
-        servers.append(uvicorn.Config(create_app(key, code=code), host=ip, port=port + 1, access_log=False,
+        servers.append(uvicorn.Config(create_app(key, code=code, hearing=hearing), host=ip, port=port + 1, access_log=False,
                                       ssl_certfile=cert, ssl_keyfile=cert_key))
         print(f"Phone: open http://127.0.0.1:{port} on this computer, choose \"Use a phone\" and scan the code.")
-    servers.append(uvicorn.Config(create_app(key, phone_url=url), host="127.0.0.1", port=port, access_log=False))
+    servers.append(uvicorn.Config(create_app(key, phone_url=url, hearing=hearing), host="127.0.0.1", port=port, access_log=False))
     await asyncio.gather(*(uvicorn.Server(c).serve() for c in servers))
 
 

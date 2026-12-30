@@ -1,18 +1,19 @@
 // Classic worker so the bundled WASM loader can use importScripts.
 (async () => {
-  const { PoseLandmarker } = await import("./vision/vision_bundle.mjs");
-  const pose = await PoseLandmarker.createFromOptions({
+  const face = location.search === "?face";
+  const { PoseLandmarker, FaceLandmarker } = await import("./vision/vision_bundle.mjs");
+  const detector = await (face ? FaceLandmarker : PoseLandmarker).createFromOptions({
     wasmLoaderPath: "/vision/vision_wasm_internal.js",
     wasmBinaryPath: "/vision/vision_wasm_internal.wasm"
   }, {
-    baseOptions: { modelAssetPath: "/vision/pose_landmarker_lite.task", delegate: "CPU" },
-    runningMode: "VIDEO"
+    baseOptions: { modelAssetPath: face ? "/vision/face_landmarker.task" : "/vision/pose_landmarker_lite.task", delegate: "CPU" },
+    runningMode: "VIDEO", ...(face && { numFaces: 3 })
   });
   onmessage = ({ data: { image, time } }) => {
     try {
       const start = performance.now();
-      const result = pose.detectForVideo(image, time);
-      postMessage({ points: result.landmarks[0] || [], time, cost: performance.now() - start });
+      const result = detector.detectForVideo(image, time);
+      postMessage({ points: face ? result.faceLandmarks : result.landmarks[0] || [], time, cost: performance.now() - start });
     } finally { image.close(); }
   };
   postMessage("ready");

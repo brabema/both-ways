@@ -123,6 +123,10 @@ dialog input { display: block; width: 100%; margin-top: 8px }
   #consent[data-view=question] #back { position: absolute; right: 16px; bottom: 14px }
   .large #consent[data-view=question] #back { position: static }
 }
+@media (max-height: 650px) {
+  #consent[data-view=question]:has(#lipConsent:not([hidden])) { font-size: 1.05rem; line-height: 1.2; padding: 12px }
+  #question:has(#lipConsent:not([hidden])) p { margin-block: .4em }
+}
 #phoneDialog { width: min(94vw, 450px) }
 #qr { display: block; margin: auto; background: white; color-scheme: light; width: clamp(222px, 36dvh, 296px); height: auto }
 #pairing ol { padding-left: 1.4em; line-height: 1.5 }
@@ -131,7 +135,7 @@ dialog input { display: block; width: 100%; margin-top: 8px }
 [popover]:popover-open { display: grid; gap: 12px; padding: 16px }
 #settings[popover] { inset: 72px 12px auto auto; max-height: 80dvh }
 #phrases[popover] { inset: auto auto 75px 12px }
-#voiceLabel { display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 650 }
+#lipLabel,#voiceLabel { display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 650 }
 select { padding-inline: 10px }
 @media (max-width: 1150px) {
   #start { width: 89%; grid-template-columns: 46% 54% }

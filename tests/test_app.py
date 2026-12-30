@@ -18,6 +18,31 @@ class Server(unittest.TestCase):
     def secret(self, request):
         return httpx.Response(200, json={"client_secret": {"value": "one-time"}, "ice_servers": [{"urls": ["stun:x"]}]})
 
+    def test_optional_lips(self):
+        import runpy
+        from unittest.mock import Mock
+        import lips
+        with patch("lips.download") as download:
+            runpy.run_module("lips.__main__", run_name="__main__")
+            download.assert_called_once_with()
+        hearing = Mock(state="loading")
+        c = TestClient(create_app("", hearing=hearing))
+        body = bytes(50 * lips.FRAME_BYTES)
+        def post(data):
+            return c.post("/api/lips", content=data, headers=HOME)
+        self.assertEqual(c.get("/api/status").json()["lips"], "loading")
+        self.assertEqual(post(body).status_code, 503)
+        hearing.state = "ready"
+        self.assertEqual(c.get("/api/status").json()["lips"], "ready")
+        self.assertEqual(post(body[:-1]).status_code, 422)
+        self.assertEqual(post(body * 2).status_code, 413)
+        self.assertEqual(c.post("/api/lips", content=body).status_code, 403)
+        hearing.clean.return_value = None
+        self.assertEqual(post(body).status_code, 429)
+        hearing.clean.return_value = body[:64000]
+        self.assertEqual(post(body).content, body[:64000])
+        hearing.clean.assert_called_with(body)
+
     def test_session_returns_only_the_one_time_secret(self):
         r = self.client(self.secret).post("/api/session", json={}, headers=HOME)
         self.assertEqual(r.json(), {"secret": "one-time", "ice_servers": [{"urls": ["stun:x"]}]})
@@ -47,7 +72,7 @@ class Server(unittest.TestCase):
     def test_without_a_key_nothing_is_called(self):
         c = self.client(self.secret, key="")
         with patch.object(Path, "is_file", return_value=False):
-            self.assertEqual(c.get("/api/status").json(), {"live": False, "sample_signer": False})
+            self.assertEqual(c.get("/api/status").json(), {"live": False, "sample_signer": False, "lips": "off"})
         self.assertEqual(c.post("/api/session", json={}, headers=HOME).status_code, 503)
         self.assertEqual(self.seen, [])
 
@@ -55,7 +80,7 @@ class Server(unittest.TestCase):
         c = self.client(self.secret)
         for present in (False, True):
             with patch.object(Path, "is_file", autospec=True, return_value=present) as exists:
-                self.assertEqual(c.get("/api/status").json(), {"live": True, "sample_signer": present})
+                self.assertEqual(c.get("/api/status").json(), {"live": True, "sample_signer": present, "lips": "off"})
                 exists.assert_called_once_with(Path(__file__).resolve().parents[1] / "static" / "sample-signer.mp4")
 
     def test_pose_assets(self):

@@ -34,13 +34,28 @@ Open http://127.0.0.1:8920 on the computer, choose "Use a phone" and scan the co
 
 ## How it works
 
-The browser opens one WebRTC session with Sign-Speak for sign recognition (`iris.5.glance`), sign activity detection (preview) and speech recognition (`asr.1`). On a phone, the app marks the start and end of signing. The page also sets a floor for the video bitrate: the service's own estimate drops to about 30 kbit/s, and the blurred picture loses signs. The server only creates one-time client secrets and calls text to speech (`tts.1`), so the secret key never reaches the browser. The app stores no video, sound or text.
+The browser opens one WebRTC session with Sign-Speak for sign recognition (`iris.5.glance`), sign activity detection (preview) and speech recognition (`asr.1`). On a phone, the app marks the start and end of signing. The page also sets a floor for the video bitrate: the service's own estimate drops to about 30 kbit/s, and the blurred picture loses signs. The server creates one-time client secrets and calls text to speech (`tts.1`), so the secret key never reaches the browser. The app stores no video, sound or text.
 
 ## Measured in noise
 
 Six generated sentences with six other generated voices talking in the background, through the live app: with the background as loud as the speaker, the captions stayed mostly right. With the background 5 dB louder, no captions came at all. That is where the "hold the phone closer" line appears.
 
-The app does not read lips by itself.
+## Optional lip reading
+
+With the speaker’s permission, **Read lips in noise** uses sound and mouth pictures on the computer running the app to isolate their voice. The pictures are never saved or sent to Sign-Speak. The phone can also use the plain microphone.
+
+Measured on this computer with public videos of three speakers, played through the app's own page and scored with a separate speech recognizer (not Sign-Speak's):
+
+| Noise | Wrong words, plain | Wrong words, reading lips |
+| --- | --- | --- |
+| Another voice, as loud as the speaker | 31–44% | 4–7% |
+| Many voices, 5 dB louder than the speaker (two of the three) | 33–77% | 10–12% |
+
+Two of the speakers are well known, so the model may have met them in training; the third is not. In weaker noise the plain microphone was as good or better, so the app switches only when the voice hardly stands out. Captions then come about 1.5 seconds later. One answer took about 0.6 seconds on a GTX 1080. It has not been tried yet with a real phone, or with Sign-Speak's captions in real noise.
+
+Requires an NVIDIA GPU. On Windows, first run `pip install torch --index-url https://download.pytorch.org/whl/cu126`. Then run `pip install -r requirements-lips.txt` and `python -m lips` (735 MB download). Restart the app.
+
+Alibaba’s AV-MossFormer2 model and the ClearerVoice-Studio code in `lips/model` are licensed under Apache-2.0, as is MediaPipe’s face landmarker in `static/vision`.
 
 ## Not verified yet
 

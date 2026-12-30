@@ -16,6 +16,7 @@ const playable = () => ready && (!sample || !paused);
 const small = matchMedia("(max-width: 600px), (max-height: 520px)");
 const consent = $("consent");
 const generatedVideo = "/sample-signer.mp4";
+let lipsReady = false, lipsAllowed = false;
 let phone, myTurn = false, switching = false, cameraTrack, wakeLock;
 let speakerCamera = "environment", signerCamera = "user";
 
@@ -61,6 +62,8 @@ async function availability() {
     const response = await fetch("/api/status");
     if (!response.ok) throw new Error();
     const status = await response.json();
+    lipsReady = status.lips === "ready";
+    if (status.lips === "loading") setTimeout(availability, 5000);
     $("useSample").hidden = !status.sample_signer;
     if (status.live) {
       $("startLive").disabled = $("videoChoice").disabled = false;
@@ -128,6 +131,7 @@ function state(kind, text) {
   if (label.textContent !== text) label.textContent = text;
 }
 function render() {
+  syncLips();
   const takingTurns = typing && !source;
   $("answer").hidden = !typing || myTurn;
   $("useSpeech").disabled = switching || !!speaking;
@@ -342,6 +346,9 @@ function stopTracks(media) {
   for (const track of media?.getTracks() || []) track.stop();
 }
 function disconnect() {
+  loud = lipFailed = false;
+  quietSince = 0;
+  stopLips();
   generation++;
   clearGuide();
   phase = "";
@@ -386,6 +393,8 @@ function end() {
   for (const id of ["history","earlier","current","final","problem","selection"]) $(id).textContent = "";
   $("current").classList.remove("partial");
   $("message").value = $("file").value = $("reply").value = "";
+  lipsAllowed = false;
+  $("lipLabel").hidden = true;
   $("withdraw").hidden = true;
   $("session").hidden = $("end").hidden = $("mute").hidden = true;
   $("manual").hidden = $("voiceLabel").hidden = true;
@@ -467,7 +476,7 @@ $("withdraw").onclick = () => {
 // Only the fixed question goes to /api/speak. This player never starts a session.
 const questionVoice = new Live();
 function sayQuestion() {
-  const text = [$("consentTitle"), ...$("question").querySelectorAll("p")].map(e => e.textContent).join(" ");
+  const text = [$("consentTitle"), ...$("question").querySelectorAll("p:not([hidden])")].map(e => e.textContent).join(" ");
   questionVoice.say(text, $("voice").value).catch(() => {}); // The question stays visible.
 }
 function showConsent(view) {
@@ -479,7 +488,12 @@ function showConsent(view) {
   $("question").hidden = !question;
   $("agreement").hidden = $("age").hidden = !signer;
   $("back").hidden = signer;
-  $("picture").hidden = signer || !phone;
+  $("lipConsent").hidden = !lipsAllowed;
+  $("picture").hidden = !phone || (signer && !lipsAllowed);
+  $("picture").textContent = lipsAllowed ?
+    (signer ? "With their OK, our computer can use the speaker’s voice and mouth pictures to cut noise. It keeps neither." :
+      "Our computer can use your voice and mouth pictures to cut noise. It keeps neither. Sign-Speak gets your voice, never your picture. After the countdown, keep the camera on the signer.") :
+    "When you speak, your picture stays on this phone. After the countdown, keep the camera on the signer.";
   $("sharing").textContent = signer ?
     (phone ? "After the countdown, your" : "Your") + " camera video goes to Sign-Speak, a US company, to translate your signs." :
     "Your voice goes to Sign-Speak, a US company, for captions.";
@@ -489,6 +503,7 @@ function showConsent(view) {
   $("consentTitle").focus({ preventScroll: true });
 }
 function askConsent(video = null) {
+  if (!active) lipsAllowed = phone && lipsReady;
   selectedVideo = video;
   history.pushState(null, "");
   if (!agreed && !video) showConsent("signer");
@@ -933,7 +948,10 @@ async function acquire(retrying = false) {
   try {
     const mic = await navigator.mediaDevices.getUserMedia({ audio: micSettings });
     if (token !== generation) return stopTracks(mic);
-    for (const track of mic.getAudioTracks()) stream.addTrack(track);
+    for (const track of mic.getAudioTracks()) {
+      stream.addTrack(track);
+      track.onmute = track.onunmute = syncLips;
+    }
   } catch {
     if (token !== generation) return;
   }
@@ -1001,13 +1019,65 @@ function connect() {
   on("working", value => { working = value; render(); });
   on("signed", ({ text, unsure }) => enqueue(text, true, unsure));
   on("heard", heard);
+  on("mic", syncLips);
   on("noisy", noisy => {
-    const message = noisy ? (phone ? "It's loud here. Hold the phone closer to them." :
-      "It's loud here. Move the microphone closer to them.") : "";
-    if ($("noise").textContent !== message) $("noise").textContent = message;
+    if (noisy && !loud) lipFailed = false;
+    loud = noisy;
+    quietSince = noisy ? 0 : performance.now();
+    syncLips();
   });
   live.start({ stream, handsFree: !phone && !manual && (!typing || !!source) });
 }
+
+let lips, loud = false, lipFailed = false, quietSince = 0, lipState = "";
+function noiseHint() {
+  const message = lipState === "active" ? "Reading lips. Keep their face in view." :
+    lipState === "lost" ? "Keep their face in the picture." :
+    loud ? (phone ? "It's loud here. Hold the phone closer to them." :
+      "It's loud here. Move the microphone closer to them.") : "";
+  if ($("noise").textContent !== message) $("noise").textContent = message;
+}
+function stopLips() {
+  lips?.stop?.();
+  lips = null;
+  if (lipState === "active") live.hear(null)?.catch(() => {});
+  lipState = "";
+}
+function syncLips() {
+  const mode = $("lipMode").value, mic = stream?.getAudioTracks()[0];
+  const allowed = active && !sample && lipsAllowed && !typing;
+  $("lipLabel").hidden = !allowed || !mic;
+  const canRun = allowed && ready && !muted && mic?.enabled && !mic.muted && !speaking &&
+    !myTurn && !switching && !phase && cameraTrack && !lipFailed && mode !== "off";
+  if (!canRun || (!loud && mode === "auto" && lipState !== "active")) stopLips();
+  else if (!lips) {
+    const run = lips = {};
+    function notify(state, track) {
+      if (run !== lips) return;
+      if (state === "quiet") {
+        if ($("lipMode").value !== "auto" || loud || listening || performance.now() - quietSince < 20000) return;
+        stopLips();
+      } else if (state === "failed") {
+        lipFailed = true;
+        stopLips();
+      } else {
+        lipState = state;
+        live.hear(track ?? null)?.catch(() => notify("failed"));
+        if (state === "lost" && !loud && $("lipMode").value === "auto") stopLips();
+      }
+      noiseHint();
+    }
+    import("./lips.js").then(({ createLips }) => {
+      if (run === lips) run.stop = createLips({ video: $("preview"), mic, notify }).stop;
+    }).catch(() => notify("failed"));
+  }
+  noiseHint();
+}
+$("lipMode").onchange = () => {
+  lipFailed = false;
+  if (!loud) quietSince = performance.now();
+  syncLips();
+};
 
 // The sample uses the same transcript, queue and correction controls as a live call.
 let paused, finished, sound = false, stepTimer, voiceTimer, steps, index;
