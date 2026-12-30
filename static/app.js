@@ -133,24 +133,16 @@ function render() {
   $("useSpeech").disabled = switching || !!speaking;
   document.querySelector(".preview").hidden = takingTurns && !myTurn;
   $("mute").hidden = typing || sample;
-  if (phone) {
-    document.body.classList.toggle("signing", myTurn);
-    $("turn").disabled = !ready || switching || sample;
-    $("turn").querySelector("span").textContent = myTurn ? "Done" : "Sign";
-    $("turn").querySelector("use").setAttribute("href", myTurn ? "#tick" : "#hand");
-    $("flip").hidden = sample || typing;
-    $("flip").disabled = !ready || switching;
-    $("zoom").hidden = myTurn || sample || typing;
-    $("zoom").disabled = switching || !cameraTrack;
-    document.querySelector(".mine").hidden = !lines.length || myTurn;
-  }
+  if (phone) phoneControls();
   if (ready) {
     if (sample && paused) state("off", finished ? "Sample finished" : "Sample paused");
     else if (switching) state("busy", "Switching…");
-    else if (myTurn) state("signing", "Sign now");
+    else if (phase === "setup") state("ready", "Get ready");
+    else if (myTurn) state("signing", phone && (sample || held) ? "Signing…" : "Sign now");
     else if (!phone && (signing || pressed)) state("signing", "Signing…");
     else if (working) state("busy", "Translating…");
     else if (speaking) state("speaking", "Speaking…");
+    else if (phase === "return") state("ready", "Phone back");
     else if (phone && typing) state("ready", "They type");
     else if (phone) state(!sample && (muted || !hasMic()) ? "off" : "listening", muted ? "Mic paused" : "They speak");
     else if (pending) state("busy", "Check the translation");
@@ -180,7 +172,7 @@ function render() {
 function changed() {
   version++;
   render();
-  showLines(lines);
+  showLines(phase === "return" ? lines.filter(line => !line.private) : lines);
 }
 function heard({ id, text, final, local = false }) {
   activity();
@@ -203,7 +195,7 @@ new ResizeObserver(followCaption).observe($("current").parentElement);
 function enqueue(text, signed = false, unsure = false) {
   if (!text.trim()) return;
   activity();
-  queue.push({ text, signed, review: signed && $("check").checked, unsure });
+  queue.push({ text, signed, review: signed && !sample && $("check").checked, unsure });
   next();
 }
 function next() {
@@ -212,6 +204,7 @@ function next() {
   if (myTurn && queue[0].signed) return;
   const line = queue.shift();
   lines.push(line);
+  if (phase === "return" && line.signed) handLine = line;
   if (line.review || line.unsure) {
     line.private = true;
     pending = line;
@@ -297,9 +290,10 @@ $("mute").onclick = () => {
   render();
 };
 function setListening() {
-  for (const track of stream.getAudioTracks()) track.enabled = !muted;
-  live.listen(!muted && hasMic());
-  if (muted) listening = false;
+  const on = !muted && !(phone && myTurn);
+  for (const track of stream.getAudioTracks()) track.enabled = on;
+  live.listen(on && hasMic());
+  if (!on) listening = false;
 }
 $("manual").onclick = () => {
   manual = !manual;
@@ -349,6 +343,9 @@ function stopTracks(media) {
 }
 function disconnect() {
   generation++;
+  clearGuide();
+  phase = "";
+  handLine = null;
   wakeLock?.release().catch(() => {});
   wakeLock = null;
   cameraTrack?.stop();
@@ -377,6 +374,8 @@ function end() {
   if (!active) return;
   disconnect();
   clearTimeout(stepTimer);
+  pose?.close();
+  pose = null;
   if (source?.startsWith("blob:")) URL.revokeObjectURL(source);
   source = null;
   active = sample = manual = muted = sound = typing = false;
@@ -398,6 +397,9 @@ function end() {
     speakerCamera = "environment";
     signerCamera = "user";
     $("turn").hidden = $("zoom").hidden = $("flip").hidden = true;
+    $("placement").hidden = $("guide").hidden = $("handover").hidden = true;
+    words("translation", "");
+    document.body.classList.remove("returning");
     document.querySelector(".mine").hidden = false;
   }
   document.body.classList.remove("active", "signing");
@@ -427,6 +429,10 @@ function enter(isSample) {
   document.body.classList.add("active");
   popover($("settings"), true);
   if (phone) {
+    selectPosition(held);
+    if (!sample) import("./pose.js").then(module => {
+      if (phone && active && !sample && !pose) pose = module.createPose();
+    }).catch(() => {}); // The five-second timer works without vision.
     document.querySelector(".tools").before($("state"));
     $("settings").append($("checkLabel"), $("mute"));
     $("turn").hidden = false;
@@ -475,7 +481,7 @@ function showConsent(view) {
   $("back").hidden = signer;
   $("picture").hidden = signer || !phone;
   $("sharing").textContent = signer ?
-    "Your camera video goes to Sign-Speak, a US company, to translate your signs." :
+    (phone ? "After the countdown, your" : "Your") + " camera video goes to Sign-Speak, a US company, to translate your signs." :
     "Your voice goes to Sign-Speak, a US company, for captions.";
   $("purpose").textContent = (phone ? "This phone" : "This app") + " turns your speech into text.";
   if (!consent.open) consent.showModal();
@@ -584,8 +590,165 @@ function resetZoom() {
 $("zoom").onclick = () => {
   $("zoom").textContent = $("preview").classList.toggle("zoomed") ? "1×" : "2×";
 };
-$("turn").onclick = () => switchCamera(!myTurn);
-$("flip").onclick = () => switchCamera(myTurn, true);
+// The camera stays local through framing and countdown. Only beginSigning
+// attaches it to the call. A second track is never needed for the preview.
+let held = true, phase = "", pose, countdown, fallback, limit, noSign, handLine;
+let promptPlaying = false, autoEnd = false;
+const holdPrompt = "Hold the phone up so I'm in the picture.";
+const counterPrompt = "Stand the phone up and step back.";
+const returnPrompt = "Please give the phone back.";
+try { held = localStorage.getItem("bothways.position") !== "counter"; } catch {}
+
+function selectPosition(value) {
+  held = value;
+  signerCamera = held ? "environment" : "user";
+  $("held").setAttribute("aria-pressed", held);
+  $("counter").setAttribute("aria-pressed", !held);
+}
+$("held").onclick = $("counter").onclick = event => {
+  rememberPosition(event.currentTarget === $("held"));
+};
+function rememberPosition(value) {
+  selectPosition(value);
+  try { localStorage.setItem("bothways.position", held ? "held" : "counter"); } catch {}
+}
+function words(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+function guide(hint = "", count = "", moving = false) {
+  const cue = hint === "left" || hint === "right" ?
+    (held ? "Move the phone " : "Step ") + hint + "." :
+    hint === "missing" ? (held ? "Point the phone at them." : "Step into view.") :
+    hint === "back" ? "Move back a little." :
+    moving ? (held ? "Keep my hands in view." : "Rest your hands to finish.") :
+    phase === "live" ? (held ? "Nod to tell me I can sign." : "Sign now.") :
+    held ? holdPrompt : counterPrompt;
+  words("cueIcon", { left: "←", right: "→", missing: "◎", back: "↔" }[hint] || "");
+  words("cue", cue);
+  words("count", String(count));
+}
+function phoneControls() {
+  const returning = phase === "return", setup = phase === "setup";
+  document.body.classList.toggle("signing", myTurn);
+  document.body.classList.toggle("returning", returning);
+  $("guide").hidden = !myTurn;
+  $("handover").hidden = !returning;
+  $("placement").hidden = myTurn || returning || sample || !!pending;
+  if (returning) {
+    words("translation", handLine && !handLine.private ? handLine.text : "");
+    words("giveBack", handLine && !handLine.private && speaking ? "" :
+      handLine || $("check").checked || !working ? returnPrompt : "Translating…");
+  }
+  $("turn").disabled = !ready || sample;
+  $("turn").setAttribute("aria-disabled", switching || (!phase && !!(pending || speaking)) || !ready || sample);
+  const label = returning ? "I have it" : setup ? "Cancel" : myTurn ? "Done" : "Sign";
+  $("turn").querySelector("span").textContent = label;
+  $("turn").querySelector("use").setAttribute("href", setup ? "#undo" : myTurn || returning ? "#tick" : "#hand");
+  $("flip").hidden = sample || (typing && !myTurn) || phase === "live";
+  $("flip").disabled = !ready || switching;
+  $("zoom").hidden = myTurn || sample || typing;
+  $("zoom").disabled = switching || !cameraTrack;
+  document.querySelector(".mine").hidden = !lines.length || myTurn || returning;
+}
+function stopPrompt() {
+  if (promptPlaying) live.stopSaying();
+  promptPlaying = false;
+}
+function clearGuide() {
+  pose?.stop();
+  stopPrompt();
+  clearInterval(fallback);
+  clearTimeout(noSign);
+  clearTimeout(limit);
+  countdown = null;
+  autoEnd = false;
+}
+function manualCountdown() {
+  autoEnd = false;
+  clearTimeout(noSign);
+  if (phase === "live") return guide();
+  let seconds = 5;
+  guide("", seconds);
+  fallback = setInterval(() => {
+    if (--seconds) guide("", seconds);
+    else {
+      clearInterval(fallback);
+      beginSigning();
+    }
+  }, 1000);
+}
+function monitor() {
+  countdown = null;
+  guide();
+  if (!pose) return manualCountdown();
+  autoEnd = true;
+  try {
+    pose.observe($("preview"), result => {
+      if (!result) return manualCountdown();
+      if (phase === "live") {
+        guide(result.hint, "", result.started);
+        if (result.started) clearTimeout(noSign);
+        if (result.resting && !switching) switchCamera(false);
+      } else if (phase === "setup") {
+        if (!result.framed) {
+          countdown = null;
+          return guide(result.hint);
+        }
+        countdown ??= performance.now();
+        const seconds = Math.ceil(3 - (performance.now() - countdown) / 1000);
+        if (seconds > 0) guide("", seconds);
+        else beginSigning();
+      }
+    });
+  } catch { manualCountdown(); }
+}
+async function beginSigning() {
+  const token = generation;
+  if (!myTurn || switching || phase !== "setup") return;
+  if (document.activeElement === $("flip")) $("turn").focus();
+  stopPrompt();
+  pose?.reset();
+  phase = "live";
+  switching = true;
+  try {
+    await live.watch(cameraTrack);
+    if (token !== generation) return;
+    switching = false;
+    guide();
+    render();
+    if (autoEnd) noSign = setTimeout(() => {
+      // End this empty session so a late transcript cannot become a spoken line.
+      queue = queue.filter(line => !line.signed);
+      disconnect();
+      problem("No signing seen.", true, "Try again");
+      $("retry").focus();
+    }, 12000);
+    limit = setTimeout(() => switchCamera(false), 45000);
+  } catch {
+    if (token !== generation) return;
+    disconnect();
+    problem("Could not start signing. Try again.");
+  }
+}
+$("turn").onclick = () => {
+  if ($("turn").getAttribute("aria-disabled") === "true") return;
+  if (phase === "return") {
+    phase = "";
+    handLine = null;
+    words("translation", "");
+    render();
+    showLines(lines);
+    if (pending) $("approve").focus();
+    return;
+  }
+  if (!myTurn) phase = "setup";
+  switchCamera(!myTurn);
+};
+$("flip").onclick = () => {
+  if (switching || phase === "live") return;
+  $("turn").focus();
+  switchCamera(myTurn, true);
+};
 const opposite = side => side === "user" ? "environment" : "user";
 
 // The preview owns its video track. The call's stream only ever contains audio.
@@ -593,32 +756,51 @@ async function switchCamera(sign, flip = false) {
   if (switching || sample || !active) return;
   const token = generation, preview = $("preview");
   const previous = myTurn;
-  const preferred = sign ? signerCamera : speakerCamera;
-  const requested = flip ? opposite(preferred) : preferred;
+  const watched = previous && (!phone || phase === "live");
+  if (phone && previous) {
+    clearGuide();
+    if (!sign) {
+      phase = watched && held ? "return" : "";
+      if (phase && !queue.length) working = true;
+    }
+  }
+  if (phone && sign) {
+    if (flip) rememberPosition(!held);
+    guide();
+    if (held) {
+      promptPlaying = true;
+      live.say(holdPrompt, $("voice").value).catch(() => {});
+    }
+  }
+  const requested = sign ? signerCamera : flip ? opposite(speakerCamera) : speakerCamera;
   switching = true;
   myTurn = sign;
+  if (phone && previous !== sign) setListening();
   $("cameraNote").textContent = "";
   resetZoom();
   render();
   try {
     // Done keeps the last frames flowing until Live closes the sentence.
-    if (previous && !sign) await live.watch(null);
+    if (watched && !sign) await live.watch(null);
     if (token !== generation) return;
     cameraTrack?.stop();
     cameraTrack = preview.srcObject = null;
     if (!sign) next();
-    // In typing mode never open a camera for the other person or fall back to the rear camera.
-    const sides = typing ? (sign ? ["user"] : []) : [requested, opposite(requested)];
+    // A typed reply needs no camera. On a phone the chosen lens points at
+    // the signer, so never silently substitute the opposite one during setup.
+    const sides = typing && !sign ? [] : phone && sign ? [requested] :
+      typing ? ["user"] : [requested, opposite(requested)];
     for (const side of sides) {
       try {
         const media = await navigator.mediaDevices.getUserMedia({ video: {
-          facingMode: typing && phone ? { exact: side } : { ideal: side }, width: { ideal: sign ? 640 : 1280 },
+          facingMode: phone && sign ? { exact: side } : { ideal: side }, width: { ideal: sign ? 640 : 1280 },
           height: { ideal: sign ? 480 : 960 }, frameRate: { ideal: 30 }
         } });
         if (token !== generation) return stopTracks(media);
         cameraTrack = media.getVideoTracks()[0];
         const actual = cameraTrack.getSettings().facingMode || side;
-        if (typing && actual !== "user") throw new Error();
+        if (phone && sign && actual !== requested) throw new Error();
+        if (!phone && typing && actual !== "user") throw new Error();
         preview.srcObject = media;
         await preview.play();
         if (token !== generation) return;
@@ -643,14 +825,21 @@ async function switchCamera(sign, flip = false) {
     }
     if (!cameraTrack && (sign || !typing)) {
       myTurn = false;
-      $("cameraNote").textContent = typing ? "Camera unavailable. Allow the front camera or type instead." :
+      if (phone && sign) {
+        clearGuide();
+        phase = "";
+      }
+      $("cameraNote").textContent = phone && sign ? "Camera unavailable. Try the other phone position or type." :
+        typing ? "Camera unavailable. Allow the front camera or type instead." :
         "Camera unavailable. Allow camera access, then tap Flip to retry.";
-      if (previous && sign) await live.watch(null);
-    } else if (sign) {
+      if (watched && sign) await live.watch(null);
+    } else if (sign && !phone) {
       await live.watch(cameraTrack);
     }
     if (token !== generation) return;
     switching = false;
+    if (phone && myTurn) monitor();
+    else if (phone && sign) setListening();
     signing = false;
     next();
     activity();
@@ -841,6 +1030,8 @@ function startSample() {
   paused = finished = false;
   ready = true;
   index = 0;
+  phase = "";
+  handLine = null;
   steps = [];
   function hear(id, text) {
     const words = text.split(" ");
@@ -850,9 +1041,33 @@ function startSample() {
     });
   }
   function sign(text) {
-    steps.push([() => { signing = true; myTurn = phone; render(); }, 1800],
-      [() => { signing = myTurn = false; working = true; render(); }, 1400],
-      [() => { working = false; enqueue(text); }, 3900]);
+    if (phone) {
+      steps.push([() => {
+        myTurn = true;
+        phase = "setup";
+        words("cue", holdPrompt);
+        words("cueIcon", "");
+        words("count", "");
+        if (sound) sampleVoice(holdPrompt);
+        render();
+      }, 2100]);
+      for (const n of [3,2,1]) steps.push([() => words("count", String(n)), 1000]);
+    }
+    steps.push([() => {
+      signing = true;
+      if (phone) {
+        phase = "live";
+        words("count", "");
+        words("cue", "Nod to tell me I can sign.");
+      }
+      render();
+    }, 1800], [() => {
+      signing = myTurn = false;
+      if (phone) phase = "return";
+      working = true;
+      render();
+    }, 1400], [() => { working = false; enqueue(text, phone); }, 3900]);
+    if (phone) steps.push([() => { phase = ""; handLine = null; render(); }, 400]);
   }
   hear(1, "Hi! What can we do for your bike today?");
   sign("I’d like to bring it in for a tune-up.");

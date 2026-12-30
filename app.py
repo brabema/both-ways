@@ -81,11 +81,17 @@ def create_app(key: str | None = None, transport: httpx.AsyncBaseTransport | Non
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; connect-src 'self' https://api.sign-speak.com; media-src 'self' blob:; img-src 'self' data:; "
-            "style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            "style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "camera=(self), microphone=(self)"
         response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+        if request.url.path.startswith("/vision/") and response.status_code == 200:
+            types = {".wasm": "application/wasm", ".task": "application/octet-stream", ".mjs": "text/javascript"}
+            suffix = Path(request.url.path).suffix
+            if suffix in types:
+                response.headers["Content-Type"] = types[suffix]
+            response.headers["Cache-Control"] = "private, max-age=604800"
         return response
 
     async def ask(path: str, body: dict, beta: str = "") -> httpx.Response:

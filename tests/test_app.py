@@ -58,6 +58,20 @@ class Server(unittest.TestCase):
                 self.assertEqual(c.get("/api/status").json(), {"live": True, "sample_signer": present})
                 exists.assert_called_once_with(Path(__file__).resolve().parents[1] / "static" / "sample-signer.mp4")
 
+    def test_pose_assets(self):
+        client = self.client(self.secret)
+        for name, mime in [("vision_bundle.mjs", "text/javascript"),
+                           ("vision_wasm_internal.wasm", "application/wasm"),
+                           ("pose_landmarker_lite.task", "application/octet-stream")]:
+            response = client.get("/vision/" + name)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["content-type"], mime)
+            self.assertIn("max-age=", response.headers["cache-control"])
+        csp = client.get("/").headers["content-security-policy"]
+        self.assertIn("script-src 'self' 'wasm-unsafe-eval';", csp)
+        self.assertNotIn("'unsafe-eval'", csp)
+        self.assertNotIn("'unsafe-inline'", csp)
+
     def test_speech(self):
         c = self.client(lambda q: httpx.Response(200, content=b"mp3"))
         r = c.post("/api/speak", json={"text": "Hello", "voice": "nobody"}, headers=HOME)

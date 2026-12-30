@@ -365,7 +365,7 @@ form input { min-width: 0; font-size: 1.2rem }
 .phone #settings { top: calc(60px + env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)) }
 .phone #settings:popover-open { width: min(94vw, 340px); gap: 8px }
 .phone #settings :is(select,label) { font-size: var(--label); flex-wrap: wrap }
-.phone #session { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto; gap: 0 }
+.phone #session { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; gap: 0 }
 .phone #demo { grid-row: 1 }
 .phone #alert { grid-row: 2 }
 .phone .notice { margin: 0 6px 5px; line-height: 1.2; font-size: clamp(13px, .88rem, 18px); flex-wrap: nowrap }
@@ -407,12 +407,12 @@ form input { min-width: 0; font-size: 1.2rem }
 .phone .decisions button { width: auto; padding-inline: 8px }
 .phone #correct { flex: 1 }
 .phone #approve { min-width: 30% }
-.phone .replies,.phone #compose { grid-row: 4; flex-wrap: nowrap; padding: 5px var(--edge); gap: 8px }
+.phone .replies,.phone #compose { grid-row: 5; flex-wrap: nowrap; padding: 5px var(--edge); gap: 8px }
 .phone .replies button { background: var(--paper); color: var(--blue) }
-.phone #turn { grid-row: 5; margin: 2px var(--edge) 3px; min-height: clamp(58px, 7.8dvh, 76px); font-size: clamp(23px, 1.45rem, 34px); white-space: nowrap; gap: 10px; border-radius: 17px }
+.phone #turn { grid-row: 6; margin: 2px var(--edge) 3px; min-height: clamp(58px, 7.8dvh, 76px); font-size: clamp(23px, 1.45rem, 34px); white-space: nowrap; gap: 10px; border-radius: 17px }
 .phone.signing #turn { background: #ffd038; box-shadow: 0 3px 0 #b68509; color: #10254a }
-.phone.signing .board { grid-template-rows: minmax(0, 2.7fr) minmax(0, 1fr) }
-.phone #turn:disabled { opacity: 1; box-shadow: none }
+
+.phone #turn[aria-disabled=true] { background: var(--wash); color: var(--soft); opacity: 1; box-shadow: none }
 .phone #phrases { bottom: min(150px, 27dvh); max-height: 65dvh }
 @media (max-width: 365px) {
   .phone.active .brand,.phone.active #correct svg,.phone.active .mine h2 svg { display: none }
@@ -423,14 +423,14 @@ form input { min-width: 0; font-size: 1.2rem }
   .phone .mine { padding-block: 6px; gap: 4px }
 }
 @media (max-height: 650px) {
-  .phone #session { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto }
+  .phone #session { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto }
   .phone :is(#demo,#alert,.board,#compose) { grid-column: 1 / -1 }
   .phone .replies { grid-column: 1; padding: 6px 0 0 6px; gap: 4px }
   .phone .replies button { padding-inline: 4px }
   .phone #type { flex: .55 }
   .phone:has(#answer:not([hidden])) #type { flex: 1 }
   .phone #type svg { display: none }
-  .phone #turn { grid-area: 4 / 2; margin: 6px 7px 2px; min-height: 54px }
+  .phone #turn { grid-area: 5 / 2; margin: 6px 7px 2px; min-height: 54px }
   .phone #compose:not([hidden]) + #turn { display: none }
   .phone #compose button { padding-inline: 7px }
   .phone .captions { padding-block: 5px; gap: 3px }
@@ -440,7 +440,7 @@ form input { min-width: 0; font-size: 1.2rem }
 }
 @media (orientation: landscape) {
   .phone #session { grid-template-columns: minmax(0, .85fr) minmax(0, 1fr) }
-  .phone .board,.phone.signing .board { grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto }
+  .phone .board { grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto }
   .phone .camera { grid-area: 1 / 1 / -1 }
   .phone .captions { grid-area: 1 / 2 }
   .phone .mine { grid-area: 2 / 2; padding-block: 5px; gap: 3px }
@@ -471,4 +471,73 @@ form input { min-width: 0; font-size: 1.2rem }
 .phone #reply { font-size: clamp(20px, 1.35rem, 28px); padding: 7px }
 @media (orientation: portrait) {
   .phone .board:has(#answer:not([hidden])) { grid-template-rows: minmax(132px, 1.15fr) minmax(0, 1fr) auto }
+}
+
+/* Both hands free. Keep the guidance outside the uncropped camera image. */
+.phone { --reading: clamp(1.75rem, 8.3vw, 2.45rem) }
+#placement {
+  grid-area: 4 / 1 / 5 / -1; display: flex; margin: 3px var(--edge);
+  border-radius: 14px; padding: 3px; background: var(--wash); gap: 3px;
+}
+.phone #placement button {
+  flex: 1; background: transparent; padding: 3px 6px; border: 2px solid transparent;
+  color: var(--soft); line-height: 1.1; text-wrap: balance;
+}
+.phone #placement [aria-pressed=true] { border-color: var(--blue); background: var(--paper); color: var(--blue) }
+#placement [aria-pressed=true]::before { content: "✓"; font-weight: 800 }
+.phone:is(.signing,.returning) :is(.replies,#compose), .phone.returning .camera { display: none }
+.phone:is(.signing,.returning) #turn { grid-column: 1 / -1; margin-inline: var(--edge); font-size: var(--reading) }
+.phone.signing .board {
+  grid-template-rows: minmax(0, 1fr) auto minmax(calc(1.14 * var(--reading) + 20px), .28fr);
+}
+.phone.signing .captions { grid-row: 3 }
+.phone.signing .preview { border: 4px solid #ffd038 }
+.phone.signing #noMic, .phone.signing #noise { display: none }
+#guide,#handover {
+  color: var(--ink); background: var(--wash); font-size: var(--reading);
+  line-height: 1.13; font-weight: 700; letter-spacing: -.025em; overflow-wrap: anywhere;
+}
+#guide {
+  grid-area: 2 / 1; padding: 12px var(--edge); display: flex; gap: .35em;
+  align-items: safe center; justify-content: center; text-wrap: pretty; overflow: auto; max-height: 48dvh;
+}
+.large #guide:has(#count:not(:empty)) #cue, #cueIcon:empty,#count:empty,#translation:empty,#giveBack:empty { display: none }
+#cueIcon { color: var(--blue); font-size: 1.35em }
+#count {
+  background: #ffd038; color: #10254a; display: grid; place-items: center; flex: none;
+  border-radius: 50%; width: 1.35em; height: 1.35em; font-size: 1.8em; line-height: 1;
+}
+.phone.returning .board { grid-template-rows: minmax(0, 1.6fr) minmax(0, 1fr) }
+#handover {
+  grid-area: 1 / 1; display: flex; flex-direction: column; justify-content: safe center;
+  padding: var(--edge); gap: .45em; overflow: auto;
+}
+#translation { overflow-y: auto; min-height: 1.2em; font-size: 1.18em }
+.phone.large:is(.signing,.returning) #turn svg { display: none }
+.phone.large #translation { font-size: 1em; min-height: 1lh }
+.phone.large #handover { padding-block: 4px; gap: .15em }
+.phone.signing .board:has(#current:empty) .captions { display: none }
+@media (orientation: portrait) {
+  .phone.signing .board:has(#current:empty) { grid-template-rows: minmax(0, 1fr) auto 0 }
+}
+#giveBack { color: var(--blue) }
+@media (max-width: 365px) {
+  .phone { --reading: min(1.75rem, 14vw) }
+  .phone #placement button { padding-inline: 2px; gap: 2px }
+  .phone.signing #guide { padding-block: 7px }
+}
+@media (orientation: landscape) {
+  .phone { --reading: 1.75rem }
+  .phone.signing .board { grid-template-rows: minmax(0, 2fr) minmax(0, 1fr) }
+  .phone.signing #guide { grid-area: 1 / 2; max-height: none }
+  .phone.signing .board:has(#current:empty) #guide { grid-row: 1 / -1 }
+  .phone.large.signing .board { grid-template-columns: minmax(0, .7fr) minmax(0, 1fr) }
+  .phone.large.signing .camera { grid-area: 1 / 1 }
+  .phone.large.signing .captions { grid-area: 2 / 1 }
+  .phone.large.signing #guide { grid-row: 1 / -1; padding-block: 4px }
+  .phone.signing .captions { grid-area: 2 / 2 }
+  .phone.returning .board { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) }
+  .phone.returning #handover { grid-area: 1 / 1 }
+  .phone.returning .captions { grid-area: 1 / 2 }
+  .phone #placement { margin-block: 0 }
 }

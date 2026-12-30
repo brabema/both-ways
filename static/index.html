@@ -88,7 +88,7 @@
       <p id="sharing"></p>
       <p>Sign-Speak may keep it for good and use it to train its AI.</p>
       <p id="age">You must be 13 or older.</p>
-      <p id="picture">Your picture stays on this phone.</p>
+      <p id="picture">When you speak, your picture stays on this phone. After the countdown, keep the camera on the signer.</p>
       <div class="policies">
         <a href="https://www.sign-speak.com/legal/customer" target="_blank" rel="noopener">Terms</a>
         <a href="https://sign-speak.com/legal/privacy" target="_blank" rel="noopener">Privacy policy</a>
@@ -121,6 +121,14 @@
     </div>
     <div class="notice" id="alert" hidden><span id="problem" role="alert"></span><button id="retry">Start again</button></div>
     <div class="board">
+      <div id="guide" hidden role="status" aria-live="polite" aria-atomic="true">
+        <span id="cueIcon" aria-hidden="true"></span><span id="cue"></span>
+        <strong id="count"></strong>
+      </div>
+      <section id="handover" hidden aria-label="For the person holding the phone">
+        <p id="translation" tabindex="0" aria-live="polite"></p>
+        <p id="giveBack" role="status"></p>
+      </section>
       <section class="captions panel">
         <h2><svg aria-hidden="true"><use href="#mic"/></svg><b id="theirTitle">They say</b><span id="listening"></span></h2>
         <div class="captionSpace">
@@ -161,6 +169,10 @@
           <button id="correct" hidden><svg aria-hidden="true"><use href="#undo"/></svg>Not what I meant</button>
         </div>
       </section>
+    </div>
+    <div id="placement" role="group" aria-label="Where is the phone when you sign?" hidden>
+      <button id="held" aria-pressed="true">They hold the phone</button>
+      <button id="counter" aria-pressed="false">Phone on the counter</button>
     </div>
     <div class="replies">
       <button id="quick" popovertarget="phrases">Quick replies</button>

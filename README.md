@@ -3,10 +3,11 @@
 A live conversation between a Deaf person who signs ASL and a hearing person who speaks English, on one phone, tablet or laptop.
 
 - **You sign:** the camera sends the signing to Sign-Speak IRIS 5 in real time. The English sentence is shown to you and spoken aloud.
-- **At Start:** the browser remembers only the signer's agreement. The app asks the other person each time. If they choose to type, their answers stay on the device and the microphone stays off.
+- **At Start:** the browser remembers the signer's agreement and phone setup. The app asks the other person each time. If they choose to type, their answers stay on the device and the microphone stays off.
 - **They speak:** the microphone turns speech into large live captions, word by word.
 - **You stay in charge of your voice:** "Not what I meant" stops the voice, says that it was mistranslated, and lets you sign or type again. "Check before speaking" lets you approve each sentence. Sentences the app is unsure about are never spoken by themselves.
-- **On a phone:** the back camera shows the speaker's face with the captions right under it, so lips and words are in one glance. "Sign" switches to the front camera. While they speak, only sound leaves the phone.
+- **On a phone:** choose "They hold the phone" (back camera) or "Phone on the counter" (front camera) to sign with both hands after the countdown, then rest your hands or tap Done.
+- MediaPipe Tasks Vision and the pose model in `static/vision` (Apache-2.0, see `static/vision/LICENSE`) check framing and movement locally, with a five-second countdown and manual Done if unavailable.
 - **In a loud place:** the app notices when the voice hardly stands out from the background and asks to hold the phone closer.
 - A second screen can face the hearing person.
 
@@ -33,7 +34,7 @@ Open http://127.0.0.1:8920 on the computer, choose "Use a phone" and scan the co
 
 ## How it works
 
-The browser opens one WebRTC session with Sign-Speak for sign recognition (`iris.5.glance`), sign activity detection (preview) and speech recognition (`asr.1`). On a phone, "Sign" and "Done" mark the sentence instead of the activity detection. The page also sets a floor for the video bitrate: the service's own estimate drops to about 30 kbit/s, and the blurred picture loses signs. The server only creates one-time client secrets and calls text to speech (`tts.1`), so the secret key never reaches the browser. The app stores no video, sound or text.
+The browser opens one WebRTC session with Sign-Speak for sign recognition (`iris.5.glance`), sign activity detection (preview) and speech recognition (`asr.1`). On a phone, the app marks the start and end of signing. The page also sets a floor for the video bitrate: the service's own estimate drops to about 30 kbit/s, and the blurred picture loses signs. The server only creates one-time client secrets and calls text to speech (`tts.1`), so the secret key never reaches the browser. The app stores no video, sound or text.
 
 ## Measured in noise
 

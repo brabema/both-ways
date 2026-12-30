@@ -19,6 +19,8 @@ export class Live extends EventTarget {
   async watch(track){
     const previous = this.watched.at(-1);
     this.watched.push(track);
+    window.watchTimes ??= [];
+    watchTimes.push(performance.now());
     if (track === null) {
       this.atDone = previous.readyState;
       this.closing = new Promise(resolve => setTimeout(resolve,300));
@@ -40,6 +42,23 @@ export class Live extends EventTarget {
     return new Promise(resolve=>this.finish=resolve);
   }
   stopSaying(){ if(this.prompt) window.asking=false; this.finish?.(false) }
+}
+"""
+
+
+POSE = """
+export function createPose() {
+  let timer;
+  return {
+    observe(video, notify) {
+      window.frame = notify;
+      if (!window.manualFrames) timer = setInterval(() => notify({framed:true,started:true}),110);
+      window.tracking = true;
+    },
+    reset() {},
+    stop() { clearInterval(timer); window.tracking=false; },
+    close() { this.stop(); }
+  }
 }
 """
 
@@ -87,11 +106,21 @@ class Interface(unittest.TestCase):
         if not url.startswith(URL + "/") or route.request.method != "GET":
             self.errors.append("Blocked " + url)
             return route.abort()
+        real_pose = self._testMethodName in ("test_phone_pose_clip", "test_pose_logic")
+        if url == URL + "/pose.js":
+            if self._testMethodName == "test_phone_no_vision":
+                return route.abort()
+            if real_pose:
+                code = (HERE.parent / "static/pose.js").read_text(encoding="utf-8")
+                code = code.replace("observer.notify(observer.state, data.cost);",
+                    "window.records.push([performance.now(), data.cost, observer.state]); observer.notify(observer.state, data.cost);")
+                return route.fulfill(content_type="text/javascript", body=code)
+            return route.fulfill(content_type="text/javascript", body=POSE)
         if self.fake and url == URL + "/live.js":
             return route.fulfill(content_type="text/javascript", body=FAKE)
         if url == URL + "/api/status":
             return route.fulfill(json={"live": self.key, "sample_signer": bool(self.clip)})
-        if url == URL + "/sample-signer.mp4":
+        if url == URL + "/sample-signer.mp4" and not real_pose:
             if self.clip is None:
                 self.errors.append("Requested the missing clip")
                 return route.abort()
@@ -180,7 +209,7 @@ class Interface(unittest.TestCase):
             route.fulfill(status=200 if len(requests)==1 else 502, body=b"fake audio")
         p.route(URL + "/api/speak", speech)
         p.add_init_script("""window.Audio = class {
-            async play() { window.asking = true }
+            async play() { window.asking = true; document.body.dataset.playing="yes" }
             pause() { window.asking = false }
         }""")
         self.go()
@@ -188,7 +217,7 @@ class Interface(unittest.TestCase):
         self.no_requests()
         self.assertEqual(requests, [])
         p.tap("#agree")
-        p.wait_for_function("asking")
+        expect(p.locator("body")).to_have_attribute("data-playing", "yes")
         expected = ("Hi, I'm Deaf. This phone turns your speech into text. It uses Sign-Speak, "
                     "a US service that may keep the audio and use it to train AI. Is that OK?")
         self.assertEqual(requests, [{"text":expected, "voice":"default-female"}])
@@ -283,7 +312,9 @@ class Interface(unittest.TestCase):
             p.emulate_media(color_scheme="dark" if w==390 else "light")
             self.fit()
             self.shot(f"typing-{w}")
+        p.tap("#counter")
         p.tap("#turn")
+        expect(p.locator("#state")).to_have_text("Get ready",timeout=10000)
         expect(p.locator("#state")).to_have_text("Sign now")
         p.tap("#turn")
         expect(p.locator("#state")).to_have_text("They type")
@@ -399,6 +430,7 @@ class Interface(unittest.TestCase):
             if (window.hold) await new Promise(resolve => window.resumeCamera = resolve);
             const stream = canvas.captureStream(30);
             const track = stream.getVideoTracks()[0];
+            ctx.drawImage(image,0,0,640,480);
             tracks.push(track);
             track.getSettings = () => ({facingMode:side});
             const timer = setInterval(() => track.readyState === 'ended' ?
@@ -445,6 +477,264 @@ class Interface(unittest.TestCase):
             self.assertGreaterEqual(box["height"],44)
             self.assertGreaterEqual(box["width"],44)
 
+    @unittest.skipUnless((HERE.parent/"static/sample-signer.mp4").is_file(), "Optional generated signer clip absent")
+    def test_phone_pose_clip(self):
+        # Hold the boundary frames as a waiting signer. Play the entire clip at 1x.
+        from statistics import mean, median
+        p = self.page
+        p.evaluate("""async () => {
+          window.records = [];
+          const v = window.signer = document.createElement('video');
+          v.muted = v.playsInline = true;
+          v.src = '/sample-signer.mp4';
+          await new Promise(resolve => v.onloadeddata = resolve);
+          await new Promise(resolve => { v.onseeked = resolve; v.currentTime = .01; });
+          v.onended = () => window.atRest = performance.now();
+          const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+          canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+          setInterval(() => ctx.drawImage(v, 0, 0), 33);
+          const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+          navigator.mediaDevices.getUserMedia = opts => opts.video ? canvas.captureStream(30) : gum(opts);
+        }""")
+        self.begin()
+        expect(p.locator("#turn")).to_be_enabled()
+        p.tap("#turn")
+        expect(p.locator("#count")).to_have_text("3", timeout=14000)
+        self.assertEqual(p.evaluate("bothways.live.watched.length"), 0)
+        expect(p.locator("#count")).to_have_text("2")
+        expect(p.locator("#count")).to_have_text("1")
+        expect(p.locator("#state")).to_have_text("Signing…")
+        self.assertTrue(p.evaluate("records.some(r => r[2].framed)"))
+        p.wait_for_timeout(1600)
+        self.assertFalse(p.evaluate("records.some(r => r[0] > watchTimes[0] && r[2].started)"))
+        p.evaluate("signer.play()")
+        expect(p.locator("#handover")).to_be_visible(timeout=9000)
+        self.assertTrue(p.evaluate("records.some(r=>r[0] > watchTimes[0] && r[2].started)"))
+        self.assertTrue(p.evaluate("!!window.atRest"))
+        delay, costs, span = p.evaluate("""() => [watchTimes[1]-atRest,records.map(r=>r[1]),
+          records.at(-1)[0]-records[0][0]]""")
+        print(f"Rest to watch(null) {delay:.0f} ms, frames {len(costs)}, {(len(costs)-1)*1000/span:.1f} fps, "
+              f"CPU inference mean {mean(costs):.1f} ms, median {median(costs):.1f} ms, first {costs[0]:.1f} ms")
+        self.assertGreater(delay, 750)
+        self.assertLess(delay, 3500)
+        expect(p.locator("#turn")).to_have_attribute("aria-disabled", "false")
+        self.assertEqual(p.evaluate("bothways.live.afterDelay"), "live")
+        self.assertTrue(p.evaluate("bothways.live.watched[0].readyState==='ended'"))
+        p.tap("#end")
+
+    def test_pose_logic(self):
+        results = self.page.evaluate("""async () => {
+          const {step} = await import('/pose.js');
+          let s, points = [];
+          function put(i,x,y) { points[i]={x,y,visibility:1}; }
+          function tick(t, pose=points) { return s=step(s,pose,t) }
+          put(0,.5,.26); put(11,.68,.5); put(12,.32,.5);
+          put(15,.66,.91); put(16,.34,.93);
+          tick(0);
+          const framing=[tick(699).framed,tick(700).framed,tick(720,[]).framed,
+                         tick(850).framed,tick(1550).framed];
+          put(15,.01,.51);
+          const hints=[tick(1600).hint,tick(2199).hint,tick(2200).hint];
+          put(15,.5,.52);
+          hints.push(tick(2300).hint,tick(2900).hint);
+          put(15,.99,.52);
+          tick(3000); hints.push(tick(3700).hint);
+          tick(3800,[]); hints.push(tick(4450,[]).hint);
+          put(0,.5,.03);tick(4500);hints.push(tick(5100).hint);
+          put(0,.5,.26); put(15,.48,.54); s=null;
+          tick(0); tick(110); const waiting=tick(1800).started;
+          put(15,.53,.42);tick(1900);put(15,.64,.48);
+          const active=tick(2000).started;
+          const before=tick(3150).resting;
+          put(16,.45,.54);tick(3200); put(16,.44,.92);put(15,.56,.95);
+          const after = tick(4600).resting;
+          s=null;
+          for(let i=0;i<30;i++) { put(15,.25+.012*i,.48); tick(5000+i*110); }
+          return {framing,hints,waiting,active,before,after,slow:s.started && !s.resting};
+        }""")
+        self.assertEqual(results["framing"], [False,True,False,False,True])
+        self.assertEqual(results["hints"],["","","left","left","","right","missing","back"])
+        self.assertFalse(results["waiting"] or results["before"])
+        self.assertTrue(results["active"] and results["after"] and results["slow"])
+
+    def phone_views(self, step):
+        p = self.page
+        for w,h in [(390,844),(320,568),(844,390)]:
+            p.set_viewport_size(dict(width=w,height=h))
+            for theme in ["light","dark"]:
+                p.emulate_media(color_scheme=theme)
+                self.shot(f"flow-{step}-{w}-{theme}")
+                self.fit()
+                for target in p.locator("button:visible").all():
+                    box = target.bounding_box()
+                    self.assertGreaterEqual(min(box["height"],box["width"]),48,target.text_content())
+
+    def test_phone_handoff(self):
+        p = self.page
+        self.cameras()
+        p.evaluate("window.manualFrames=true")
+        self.begin()
+        expect(p.locator("#held")).to_have_attribute("aria-pressed","true")
+        expect(p.locator("#state")).to_have_text("They speak")
+        self.emit("heard",dict(id=1,text="How can I help?",final=True))
+        self.phone_views("listen")
+        p.tap("#turn")
+        expect(p.locator("#state")).to_have_text("Get ready")
+        self.assertEqual(p.evaluate("sides[1]"),["environment","ended"])
+        self.assertEqual(p.evaluate("bothways.live.calls[0].text"),p.inner_text("#cue"))
+        self.assertFalse(p.evaluate("bothways.live.opts.stream.getAudioTracks()[0].enabled"))
+        self.phone_views("hold")
+        p.evaluate("frame({framed:true})")
+        expect(p.locator("#count")).to_have_text("3")
+        p.evaluate("frame({framed:false})")
+        expect(p.locator("#count")).to_be_empty()
+        self.assertEqual(p.evaluate("bothways.live.watched.length"),0)
+        p.evaluate("frame({framed:true})")
+        self.phone_views("count")
+        p.wait_for_timeout(3100)
+        p.evaluate("frame({framed:true})")
+        expect(p.locator("#state")).to_have_text("Signing…")
+        self.assertEqual(p.evaluate("bothways.live.calls.length"),1)
+        self.phone_views("nod")
+        p.evaluate("frame({started:true})")
+        expect(p.locator("#cue")).to_have_text("Keep my hands in view.")
+        p.evaluate("frame({started:true,hint:'left'})")
+        expect(p.locator("#cue")).to_have_text("Move the phone left.")
+        self.phone_views("hint")
+        p.evaluate("frame({started:true,resting:true})")
+        expect(p.locator("#turn")).to_be_enabled()
+        self.phone_views("translating")
+        self.emit("working",False)
+        self.emit("signed",dict(text="Could you fix my bike today?"))
+        expect(p.locator("#translation")).to_have_text("Could you fix my bike today?")
+        self.phone_views("translated")
+        p.evaluate("bothways.live.finish(true)")
+        self.emit("heard",dict(id=2,text="Yes, by five.",final=False))
+        expect(p.locator("#giveBack")).to_have_text("Please give the phone back.")
+        self.assertTrue(p.evaluate("bothways.live.listening"))
+        self.assertTrue(p.evaluate("bothways.live.opts.stream.getAudioTracks()[0].enabled"))
+        self.phone_views("return")
+        p.tap("#turn")
+        expect(p.locator("#current")).to_have_text("Yes, by five.")
+        p.tap("#correct")
+        expect(p.locator("#history del")).to_have_text("Could you fix my bike today?")
+        p.evaluate("bothways.live.finish(true)")
+        p.tap("#counter")
+        p.tap("#end")
+        self.go()
+        self.cameras()
+        p.evaluate("window.manualFrames=true")
+        p.tap("#startLive")
+        p.tap("#yes")
+        expect(p.locator("#counter")).to_have_attribute("aria-pressed","true")
+        p.tap("#turn")
+        expect(p.locator("#state")).to_have_text("Get ready")
+        self.assertEqual(p.evaluate("sides[1][0]"),"user")
+        self.assertEqual(p.evaluate("bothways.live.calls.length"),0)
+        self.phone_views("stand")
+        p.tap("#turn")
+        self.assertEqual(p.evaluate("bothways.live.watched.length"),0)
+        p.tap("#turn")
+        expect(p.locator("#state")).to_have_text("Get ready")
+        p.evaluate("frame({framed:true})")
+        self.phone_views("counter-count")
+        p.wait_for_timeout(3100)
+        p.evaluate("frame({framed:true})")
+        expect(p.locator("#state")).to_have_text("Sign now")
+        p.evaluate("frame({started:true})")
+        self.phone_views("counter-sign")
+        p.evaluate("frame({started:true,resting:true})")
+        expect(p.locator("#state")).to_have_text("They speak")
+        expect(p.locator("#handover")).to_be_hidden()
+
+    def test_phone_big_guidance(self):
+        p = self.page
+        self.cameras()
+        p.evaluate("window.manualFrames=true;document.styleSheets[0].insertRule('html {font-size:200%}')")
+        self.begin()
+        expect(p.locator("#turn")).to_be_enabled()
+        self.emit("heard",dict(id=1,text="How can I help?",final=True))
+        p.tap("#turn")
+        expect(p.locator("#state")).to_have_text("Get ready")
+        for stage in ["hold","count"]:
+            if stage == "count":
+                p.evaluate("frame({framed:true})")
+            for w,h in [(320,568),(390,844),(844,390)]:
+                p.set_viewport_size(dict(width=w,height=h))
+                self.fit()
+                self.shot(f"guide-lg-{stage}{w}")
+                self.assertTrue(p.locator(".transcript").evaluate(
+                    "e=>e.clientHeight+1>=parseFloat(getComputedStyle(e).lineHeight)"))
+                self.assertTrue(p.locator("#guide").evaluate(
+                    "e=>e.scrollHeight<=e.clientHeight+1 && e.scrollWidth<=e.clientWidth+1"))
+        p.tap("#end")
+        self.assertEqual(p.evaluate("bothways.live.watched.length"),0)
+        self.assertFalse(p.evaluate("tracking"))
+
+    def test_phone_private_handoff(self):
+        p = self.page
+        self.cameras()
+        self.begin()
+        for review in (True,False):
+            p.tap("#options")
+            p.locator("#check").set_checked(review)
+            p.keyboard.press("Escape")
+            p.tap("#turn")
+            expect(p.locator("#state")).to_have_text("Signing…")
+            p.tap("#turn")
+            if review:
+                expect(p.locator("#giveBack")).to_contain_text("give the phone back")
+            self.emit("working", False)
+            self.emit("signed",dict(text="Private sentence", unsure=not review))
+            expect(p.locator("#handover")).to_be_visible()
+            expect(p.locator("#translation")).to_be_empty()
+            self.assertNotIn("Private sentence",p.locator("body").inner_text())
+            p.tap("#turn")
+            expect(p.locator("#approve")).to_be_focused()
+            p.tap("#approve")
+            p.evaluate("bothways.live.finish(true)")
+
+    def test_phone_no_vision(self):
+        p = self.page
+        self.cameras()
+        self.begin()
+        p.tap("#counter")
+        p.tap("#turn")
+        expect(p.locator("#count")).to_have_text("5")
+        expect(p.locator("#count")).to_have_text("1")
+        self.assertEqual(p.evaluate("bothways.live.watched.length"),0)
+        expect(p.locator("#state")).to_have_text("Sign now")
+        p.tap("#turn")
+        expect(p.locator("#state")).to_have_text("They speak")
+
+    def test_phone_limits(self):
+        p = self.page
+        p.clock.install()
+        self.cameras()
+        p.evaluate("window.manualFrames=true")
+        self.begin()
+        p.tap("#counter")
+        for started in (False,True):
+            p.tap("#turn")
+            expect(p.locator("#state")).to_have_text("Get ready")
+            p.evaluate("frame({framed:true})")
+            p.clock.fast_forward(3200)
+            p.evaluate("frame({framed:true})")
+            expect(p.locator("#state")).to_have_text("Sign now")
+            if started:
+                p.evaluate("frame({started:true})")
+                p.clock.fast_forward(44000)
+                expect(p.locator("#state")).to_have_text("Sign now")
+                p.clock.fast_forward(1200)
+                self.assertTrue(p.evaluate("bothways.live.watched.at(-1)===null"))
+            else:
+                p.clock.fast_forward(12100)
+                expect(p.locator("#problem")).to_contain_text("No signing seen")
+                self.emit("signed",dict(text="Discard this"))
+                self.assertEqual(p.evaluate("bothways.live.calls.length"),0)
+                p.tap("#retry")
+                expect(p.locator("#state")).to_have_text("They speak")
+
     def test_phone_layout(self):
         p = self.page
         self.cameras()
@@ -465,7 +755,9 @@ class Interface(unittest.TestCase):
         p.wait_for_timeout(250)
         self.shot("phone-zoom")
         p.tap("#zoom")
+        p.tap("#counter")
         p.tap("#turn")
+        expect(p.locator("#state")).to_have_text("Get ready",timeout=10000)
         expect(p.locator("#state")).to_have_text("Sign now")
         self.assertTrue(p.evaluate("bothways.live.watched[0] === tracks[1]"))
         self.assertEqual(p.evaluate("sides[1]"), ["user","ended"])
@@ -521,7 +813,7 @@ class Interface(unittest.TestCase):
         self.cameras()
         self.begin()
         p.tap("#turn")
-        expect(p.locator("#state")).to_have_text("Sign now")
+        expect(p.locator("#state")).to_have_text("Signing…")
         # Both clicks in one task guarantee End happens inside the last 300 ms.
         state = p.evaluate("""() => {
           document.querySelector('#turn').click();
@@ -541,13 +833,15 @@ class Interface(unittest.TestCase):
         self.cameras()
         self.begin()
         p.tap("#turn")
-        expect(p.locator("#state")).to_have_text("Sign now")
+        expect(p.locator("#state")).to_have_text("Signing…")
         self.emit("signed", dict(text="I need a new tire."))
-        self.assertEqual(p.evaluate("bothways.live.calls.length"), 0)
+        self.assertEqual(p.evaluate("bothways.live.calls.length"), 1)  # Only the handoff instruction.
+        p.tap("#turn")
+        expect(p.locator("#translation")).to_have_text("I need a new tire.")
         p.tap("#turn")
         expect(p.locator("#correct")).to_be_visible()
         expect(p.locator("#state")).to_have_text("Speaking…")
-        self.assertEqual(p.evaluate("bothways.live.calls[0].text"), "I need a new tire.")
+        self.assertEqual(p.evaluate("bothways.live.calls[1].text"), "I need a new tire.")
         p.tap("#correct")
         expect(p.locator("del")).to_have_text("I need a new tire.")
         p.evaluate("bothways.live.finish(true)")
@@ -576,8 +870,9 @@ class Interface(unittest.TestCase):
         expect(p.locator("#turn")).to_be_enabled()
         self.assertEqual(p.evaluate("sides.at(-1)"), ["user","ended"])
         self.assertEqual(p.evaluate("bothways.live.watched.length"),0)
+        p.tap("#counter")
         p.tap("#turn")
-        expect(p.locator("#state")).to_have_text("Sign now")
+        expect(p.locator("#state")).to_have_text("Get ready")
         p.tap("#flip")
         expect(p.locator("#turn")).to_be_enabled()
         self.assertEqual(p.evaluate("sides.at(-1)"), ["environment","ended"])
@@ -611,11 +906,17 @@ class Interface(unittest.TestCase):
         self.begin()
         expect(p.locator("#noMic")).to_be_visible()
         self.assertEqual(p.evaluate("bothways.live.opts.stream.getTracks().length"),0)
+        p.tap("#counter")
         p.tap("#turn")
-        expect(p.locator("#state")).to_have_text("Sign now")
-        expect(p.locator("#cameraNote")).to_contain_text("Using the back camera")
+        expect(p.locator("#cameraNote")).to_contain_text("Camera unavailable")
+        self.assertEqual(p.evaluate("bothways.live.watched.length"),0)
+        p.tap("#held")
+        p.tap("#turn")
+        expect(p.locator("#state")).to_have_text("Signing…")
         self.assertEqual(p.evaluate("sides.map(([side])=>side)"), ["environment","user","environment"])
         self.assertTrue(p.evaluate("bothways.live.watched[0] === tracks.at(-1)"))
+        p.tap("#turn")
+        self.emit("working",False)
         p.tap("#turn")
         expect(p.locator("#state")).to_have_text("They speak")
         p.tap("#options")
@@ -628,7 +929,7 @@ class Interface(unittest.TestCase):
         p.tap("#type")
         p.fill("#message", "Could you write that down?")
         p.tap("#send")
-        self.assertEqual(p.evaluate("bothways.live.calls[0].text"), "Could you write that down?")
+        self.assertEqual(p.evaluate("bothways.live.calls.at(-1).text"), "Could you write that down?")
         p.tap("#end")
         expect(p.locator("#mute")).to_be_hidden()
 
@@ -639,11 +940,15 @@ class Interface(unittest.TestCase):
         p.evaluate("() => {navigator.mediaDevices.getUserMedia = () => { throw Error('Unexpected') }}")
         p.tap("#sample")
         p.clock.run_for(5200)
+        expect(p.locator("#cue")).to_contain_text("Hold the phone up")
+        p.clock.run_for(4400)
         expect(p.locator("#turn")).to_have_text("Done")
         expect(p.locator("#scene")).to_be_visible()
         self.shot("phone-sample-sign")
         self.fit()
-        p.clock.run_for(19000)
+        p.clock.run_for(5300)
+        expect(p.locator("#translation")).to_contain_text("tune-up")
+        p.clock.run_for(19900)
         expect(p.locator("#turn")).to_have_text("Sign")
         self.shot("phone-sample-correction")
         self.fit()
