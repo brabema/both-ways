@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+# The private key of this computer's own certificate, made on first use of --phone.
+.phone/
+# Videos show people. Test screenshots may too.
+*.mp4
+*.mov
+*.webm
+*.m4v
+tests/*.png

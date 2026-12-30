@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Both Ways · ASL and English</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2m0-16-2 2M6 18l-2 2"/></symbol>
+    <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></symbol>
+    <symbol id="mobile" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/></symbol>
+    <symbol id="hand" viewBox="0 0 24 24"><path d="M7 13V5a1.6 1.6 0 0 1 3.2 0v5-7a1.6 1.6 0 1 1 3.2 0v7-6a1.6 1.6 0 0 1 3.2 0v7-4a1.6 1.6 0 0 1 3.2 0v8c0 8-10 10-14 3l-3.2-5c-1-2 1.2-3.6 2.7-2Z"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="video" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM13 2v7h7"/><path d="m10 11 5 3.5-5 3.5Z"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 11v5m0-9v.3"/></symbol>
+    <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></symbol>
+    <symbol id="keyboard" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M5 9h.2M9.6 9h.2m4.4 0h.2M19 9h.2M5 12h.2m4.4 0h.2m4.4 0h.2m4.6 0h.2M8 15h8"/></symbol>
+    <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3Zm14-1q4 4 0 8m3-11q6 7 0 14"/></symbol>
+    <symbol id="undo" viewBox="0 0 24 24"><path d="M3 11h11a6 6 0 0 1 0 12" transform="translate(0 -3)"/><path d="M8 3 3 8l5 5"/></symbol>
+  </svg>
+  <header>
+    <div class="brand"><img src="/logo.svg" alt="" width="47" height="43">Both Ways</div>
+    <div class="tools">
+      <button id="options" popovertarget="settings">Options</button>
+      <div id="settings">
+        <button id="partner"><svg aria-hidden="true"><use href="#screen"/></svg>Open the second screen</button>
+        <button id="theme"><svg aria-hidden="true"><use href="#moon"/></svg><span>Dark mode</span></button>
+        <label id="voiceLabel" hidden>Voice <select id="voice"><option value="default-female">Female</option><option value="default-male">Male</option></select></label>
+        <button id="manual" hidden>Use a button instead</button>
+        <button id="withdraw" hidden>Withdraw my agreement</button>
+      </div>
+      <button id="mute" hidden><svg aria-hidden="true"><use href="#mic"/></svg><span>Pause mic</span></button>
+      <button id="end" hidden>End</button>
+    </div>
+  </header>
+  <main id="start">
+    <div class="intro">
+      <h1>You sign.<br><span>They speak.<svg viewBox="0 0 200 16" preserveAspectRatio="none" aria-hidden="true"><path fill="#ffd038" stroke="none" d="M1 12Q70-6 183 5q21 2 14 7Q94 5 6 16Q0 16 1 12Z"/></svg></span></h1>
+      <p class="lead">Your ASL is spoken aloud in English.<br>Their words appear as live captions.</p>
+      <p id="startNotice" role="status" hidden></p>
+      <div class="choices">
+        <button id="startLive" class="primary" disabled><svg aria-hidden="true"><use href="#camera"/></svg>Start</button>
+        <button id="phoneChoice"><svg aria-hidden="true"><use href="#mobile"/></svg>Use a phone<svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button id="videoChoice" disabled><svg aria-hidden="true"><use href="#video"/></svg>Use a video as the camera<svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button id="sample"><svg aria-hidden="true"><use href="#play"/></svg>Watch a sample conversation<svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      </div>
+    </div>
+    <img class="art" src="/conversation.svg" alt="Two people signing and speaking across a counter." width="640" height="534">
+  </main>
+  <footer><svg aria-hidden="true"><use href="#info"/></svg>Machine translation. For medical, legal or emergency situations, ask for a qualified interpreter.</footer>
+  <dialog id="phoneDialog" aria-labelledby="phoneTitle">
+    <h2 id="phoneTitle">Use a phone</h2>
+    <p id="phoneHelp" role="status"></p>
+    <div id="pairing" hidden>
+      <img id="qr" width="259" height="259" alt="Scan to open Both Ways on your phone">
+      <ol>
+        <li>Connect the phone to the same Wi-Fi.</li>
+        <li>Scan the code.</li>
+        <li>The phone warns about the certificate, because this computer made it itself. Choose Advanced and continue.</li>
+      </ol>
+      <p id="address" tabindex="0"></p>
+    </div>
+    <button id="closePhone">Close</button>
+  </dialog>
+  <dialog id="videoDialog" aria-labelledby="videoTitle">
+    <h2 id="videoTitle">Use a video as the camera</h2>
+    <p>The person in the video must have agreed to share it with Sign-Speak.</p>
+    <button id="useSample" hidden>Sample signer (AI-generated)</button>
+    <label>Choose a local video<input type="file" id="file" accept="video/*"></label>
+    <p id="selection" role="status"></p>
+    <button class="primary" id="useVideo" disabled>Start</button>
+    <button id="cancel">Cancel</button>
+  </dialog>
+  <dialog id="consent" aria-labelledby="consentTitle">
+    <div class="consentHead">
+      <svg aria-hidden="true"><use href="#hand"/></svg>
+      <h2 id="consentTitle" tabindex="-1" autofocus></h2>
+    </div>
+    <div id="facts">
+      <p id="sharing"></p>
+      <p>Sign-Speak may keep it for good and use it to train its AI.</p>
+      <p id="age">You must be 13 or older.</p>
+      <p id="picture">Your picture stays on this phone.</p>
+      <div class="policies">
+        <a href="https://www.sign-speak.com/legal/customer" target="_blank" rel="noopener">Terms</a>
+        <a href="https://sign-speak.com/legal/privacy" target="_blank" rel="noopener">Privacy policy</a>
+      </div>
+    </div>
+    <div class="answers" id="agreement">
+      <button id="decline">No</button>
+      <button id="agree">I agree</button>
+    </div>
+    <div id="question" hidden>
+      <p id="purpose"></p>
+      <p>It uses Sign-Speak, a US service that may keep the audio and use it to train AI.</p>
+      <p>Is that OK?</p>
+      <div class="answers">
+        <button id="yes"><svg aria-hidden="true"><use href="#mic"/></svg>Yes</button>
+        <button id="byText"><svg aria-hidden="true"><use href="#keyboard"/></svg>No, I'll type</button>
+      </div>
+      <div class="questionTools">
+        <button id="details">Details</button>
+        <button id="repeat"><svg aria-hidden="true"><use href="#speaker"/></svg>Say it again</button>
+      </div>
+    </div>
+    <button id="back" hidden>Back</button>
+  </dialog>
+  <main id="session" hidden>
+    <h1 class="sr">Both Ways conversation</h1>
+    <div class="notice" id="demo" hidden>
+      <strong>Sample conversation. Nothing is being translated.</strong>
+      <button id="sound">Sound off</button><button id="pause">Pause</button>
+    </div>
+    <div class="notice" id="alert" hidden><span id="problem" role="alert"></span><button id="retry">Start again</button></div>
+    <div class="board">
+      <section class="captions panel">
+        <h2><svg aria-hidden="true"><use href="#mic"/></svg><b id="theirTitle">They say</b><span id="listening"></span></h2>
+        <div class="captionSpace">
+          <div class="transcript" role="log" aria-label="Their captions" aria-live="off" tabindex="0">
+            <p id="earlier"></p><p id="current"></p>
+          </div>
+        </div>
+        <p id="noise" role="status" aria-live="polite"></p>
+        <span class="sr" id="final" aria-live="polite"></span>
+      </section>
+      <section class="camera panel" aria-label="Your camera">
+        <form id="answer" hidden autocomplete="off">
+          <textarea id="reply" aria-label="Type your answer" placeholder="Type your answer" spellcheck="false" autocorrect="off" required></textarea>
+          <button class="primary">Show</button>
+          <button type="button" id="useSpeech">Use speech instead</button>
+        </form>
+        <div class="preview">
+          <video id="preview" autoplay playsinline muted></video>
+          <img id="scene" src="/conversation.svg" alt="" hidden>
+          <span id="sourceLabel" hidden>Video instead of camera</span>
+          <button id="zoom" hidden>2×</button>
+          <button id="flip" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6M21 13A9 9 0 0 1 5 18l-2-3m0 6v-6h6"/></svg>Flip</button>
+        </div>
+        <div class="cameraControls">
+          <p id="state" role="status" aria-live="polite" tabindex="-1"><span></span></p>
+          <p id="noMic" hidden>No microphone. Speech captions are off.</p>
+          <p id="cameraNote" role="status"></p>
+          <button id="sign" class="primary" hidden>Start signing</button>
+          <button id="again" hidden>Play again</button>
+          <label id="checkLabel"><input type="checkbox" role="switch" id="check">Check before speaking</label>
+        </div>
+      </section>
+      <section class="mine panel">
+        <h2><svg aria-hidden="true"><use href="#speaker"/></svg>You said<span id="speech" role="status"></span></h2>
+        <div class="history" id="history" tabindex="0" role="region" aria-label="Your sentences"></div>
+        <div class="decisions">
+          <button id="approve" class="primary" hidden>Say it</button>
+          <button id="correct" hidden><svg aria-hidden="true"><use href="#undo"/></svg>Not what I meant</button>
+        </div>
+      </section>
+    </div>
+    <div class="replies">
+      <button id="quick" popovertarget="phrases">Quick replies</button>
+      <div id="phrases">
+        <button>Please say that again.</button><button>Please slow down.</button><button>One moment, please.</button>
+      </div>
+      <button id="type"><svg aria-hidden="true"><use href="#keyboard"/></svg><span>Type instead</span></button>
+    </div>
+    <form id="compose" hidden>
+      <input id="message" aria-label="Your message" maxlength="600" placeholder="Type your message" autocomplete="off" required>
+      <button class="primary" id="send">Say it</button><button type="button" id="closeType">Cancel</button>
+    </form>
+    <button id="turn" class="primary" hidden><svg aria-hidden="true"><use href="#hand"/></svg><span>Sign</span></button>
+  </main>
+</body>
+</html>

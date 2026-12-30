@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Both Ways · Second screen</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/partner.js"></script>
+</head>
+<body class="partner">
+  <header>
+    <div class="brand"><img src="/logo.svg" alt="" width="47" height="43">Both Ways</div>
+    <button id="theme"><span>Dark mode</span></button>
+  </header>
+  <main>
+    <h1 class="sr">Both Ways second screen</h1>
+    <p class="notice" id="demo" hidden>Sample conversation. Nothing is being translated.</p>
+    <p id="partnerState" role="status">Open the conversation first</p>
+    <section class="panel">
+      <h2>They say</h2>
+      <div id="history" class="history" tabindex="0" role="log" aria-label="Their sentences"></div>
+    </section>
+    <section class="panel">
+      <h2>You said</h2>
+      <p id="own" tabindex="0"></p>
+    </section>
+  </main>
+</body>
+</html>
