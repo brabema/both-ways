@@ -1,69 +1,71 @@
 # Both Ways
 
-A live conversation between a Deaf person who signs ASL and a hearing person who speaks English, on one phone, tablet or laptop.
+A Deaf signer and a hearing speaker share one phone, tablet, or laptop.<br>
+Both Ways translates ASL into spoken English and captions the reply. The signer can stop or correct the voice.
 
-- **You sign:** the camera sends the signing to Sign-Speak IRIS 5 in real time. The English sentence is shown to you and spoken aloud.
-- **At Start:** the browser remembers the signer's agreement and phone setup. The app asks the other person each time. If they choose to type, their answers stay on the device and the microphone stays off.
-- **They speak:** the microphone turns speech into large live captions, word by word.
-- **You stay in charge of your voice:** "Not what I meant" stops the voice, says that it was mistranslated, and lets you sign or type again. "Check before speaking" lets you approve each sentence. Sentences the app is unsure about are never spoken by themselves.
-- **On a phone:** choose "They hold the phone" (back camera) or "Phone on the counter" (front camera) to sign with both hands after the countdown, then rest your hands or tap Done.
-- MediaPipe Tasks Vision and the pose model in `static/vision` (Apache-2.0, see `static/vision/LICENSE`) check framing and movement locally, with a five-second countdown and manual Done if unavailable.
-- **In a loud place:** the app notices when the voice hardly stands out from the background and asks to hold the phone closer.
-- A second screen can face the hearing person.
+## Try it in five minutes
 
-## Run
+Use Python 3.12 or 3.13 and Chrome. No GPU required for live translation or the sample.
 
-With Python 3.12 or 3.13:
+```sh
+git clone https://github.com/brabema/both-ways
+cd both-ways
+python -m venv .venv
+```
 
-    git clone https://github.com/brabema/both-ways
-    cd both-ways
-    python -m venv .venv
-    .venv\Scripts\activate          (macOS and Linux: source .venv/bin/activate)
-    pip install -r requirements.txt
-    python app.py
+Activate the environment with `.venv\Scripts\activate.bat` in Windows Command Prompt or `source .venv/bin/activate` on macOS or Linux. Use `python3` to create it if needed.
 
-Open http://127.0.0.1:8920. For live translation, copy `.env.example` to `.env` and put your Sign-Speak API key in it. Without a key, "Watch a sample conversation" still works.
+```sh
+python -m pip install -r requirements.txt
+python app.py
+```
 
-The AI-generated signer clip is not included. On a computer, choose **Use a video as the camera** and select your own video with the signer's consent.
+Open [Both Ways](http://127.0.0.1:8920) and choose **Watch a sample conversation**. In this scripted bike shop visit, the signer corrects “Thursday” to “Tuesday.” Sound starts off. No key, camera, or microphone required.
 
-## On your phone
+**Go live.** Copy `.env.example` to `.env`, set `SIGN_SPEAK_API_KEY`, restart the server, and refresh. Choose **Start**. The browser remembers the signer's agreement (withdraw in **Options**). The app asks the speaker each time, on screen and aloud. **No, I'll type** keeps their replies on the device and the microphone off.
 
-    python app.py --phone
+- Try **Not what I meant**. It stops the voice, crosses out the sentence, and tells the listener it was mistranslated. Sign or type again. **Check before speaking** lets the signer review every translation. Flagged sentences always wait for approval.
+- On a laptop, **Open the second screen** gives the other person their own view. **Use a video as the camera** accepts a local clip with the signer's consent. The generated clip is not included.
+- **End** closes the session. After three minutes of inactivity, the app pauses to save credit.
 
-Open http://127.0.0.1:8920 on the computer, choose "Use a phone" and scan the code with a phone on the same Wi-Fi. A browser gives camera access only to an https page, so the computer makes its own certificate (this needs OpenSSL, which comes with Git). The phone warns about it once: choose Advanced and continue. The page opens only with the code, which changes at every start, and is not reachable from the internet. If the phone cannot connect, the computer's firewall must allow Python on private networks.
+## Sign with both hands on one phone
 
-## How it works
+Restart with `python app.py --phone` (requires OpenSSL). Choose **Use a phone** on the computer. Scan the QR code on the same Wi-Fi. The computer creates its own HTTPS certificate. Continue past the warning only if the address matches. If needed, allow Python through the firewall on private networks.
 
-The browser opens one WebRTC session with Sign-Speak for sign recognition (`iris.5.glance`), sign activity detection (preview) and speech recognition (`asr.1`). On a phone, the app marks the start and end of signing. The page also sets a floor for the video bitrate: the service's own estimate drops to about 30 kbit/s, and the blurred picture loses signs. The server creates one-time client secrets and calls text to speech (`tts.1`), so the secret key never reaches the browser. The app stores no video, sound or text.
+Tap **Sign**. Hand the phone to the other person (back camera) or prop it on the counter (front camera). The phone checks framing locally and counts down before sending video. Rest your hands to finish or tap **Done**. Without tracking, wait for the five-second countdown, sign, then tap **Done**.
 
-## Measured in noise
+## Sign-Speak integration
 
-Six generated sentences with six other generated voices talking in the background, through the live app: with the background as loud as the speaker, the captions stayed mostly right. With the background 5 dB louder, no captions came at all. That is where the "hold the phone closer" line appears.
+Requests go to `https://api.sign-speak.com`. The API key stays on the server.
 
-## Optional lip reading
+- **POST `/v1/realtime/client_secrets`** requests a 60-second client secret for `iris.5.glance` (30 fps), interim `iris.5.glimpse` (2 Hz), and `asr.1`. Hands-free sessions enable the `sign-activity-detection` beta. Only final sign translations appear.
+- **POST `/v1/realtime/calls`** opens the browser's WebRTC call. The phone sends black frames outside signing and marks each turn with `slr.start` and `slr.stop`. A 600 kbit/s video floor counters observed drops to about 30 kbit/s that blurred signs. On exit the browser sends **DELETE** to the returned call URL.
+- **POST `/v1/audio/speech`** uses `tts.1` for spoken messages. The mic pauses during playback. Both Ways saves no conversation. Sign-Speak may retain submissions and use them to train its AI.
 
-With the speaker’s permission, **Read lips in noise** uses sound and mouth pictures on the computer running the app to isolate their voice. The pictures are never saved or sent to Sign-Speak. The phone can also use the plain microphone.
+## Noise tests and optional lip reading
 
-Measured on this computer with public videos of three speakers, played through the app's own page and scored with a separate speech recognizer (not Sign-Speak's):
+In a live test of six generated sentences with six background voices, captions were mostly correct at equal volume. When the background was 5 dB louder, captions stopped.
 
-| Noise | Wrong words, plain | Wrong words, reading lips |
-| --- | --- | --- |
-| Another voice, as loud as the speaker | 31–44% | 4–7% |
-| Many voices, 5 dB louder than the speaker (two of the three) | 33–77% | 10–12% |
+On a phone, **Read lips in noise** uses audio and mouth pictures on the computer running the app to isolate the speaker's voice. The mouth pictures go only to that computer and are discarded. It switches on in noise by default. In quieter tests the plain mic did as well or better.
 
-Two of the speakers are well known, so the model may have met them in training; the third is not. In weaker noise the plain microphone was as good or better, so the app switches only when the voice hardly stands out. Captions then come about 1.5 seconds later. One answer took about 0.6 seconds on a GTX 1080. It has not been tried yet with a real phone, or with Sign-Speak's captions in real noise.
+The browser test below used public videos of three speakers and a separate speech recognizer for scoring. Two speakers are well known and may have appeared in training.
 
-Requires an NVIDIA GPU. On Windows, first run `pip install torch --index-url https://download.pytorch.org/whl/cu126`. Then run `pip install -r requirements-lips.txt` and `python -m lips` (735 MB download). Restart the app.
+| Background | Wrong words with plain mic | With lip reading |
+| --- | ---: | ---: |
+| One equally loud voice | 31–44% | 4–7% |
+| Many voices, 5 dB louder (two speakers tested) | 33–77% | 10–12% |
 
-Alibaba’s AV-MossFormer2 model and the ClearerVoice-Studio code in `lips/model` are licensed under Apache-2.0, as is MediaPipe’s face landmarker in `static/vision`.
+One request took about 0.6 seconds on a GTX 1080. Lip reading adds about 1.5 seconds to captions.
 
-## Not verified yet
+**Optional setup (NVIDIA GPU).** On Windows first run `python -m pip install torch --index-url https://download.pytorch.org/whl/cu126`. Then run `python -m pip install -r requirements-lips.txt` and `python -m lips` (735 MB download). Restart the server.
 
-The phone view was tested at phone size in a desktop browser, not yet on a real phone. Tested live only with AI-generated signing and AI-generated speech. No Deaf signer has tried it yet. Only ASL and English are supported.
+## Limits and tests
 
-## Tests
+ASL and English only. Live tests used generated signing and speech. No Deaf signer has tested the app yet. Phone layouts were tested in desktop Chrome. Real phones and Sign-Speak captions with lip reading in real noise remain unverified.
 
-    pip install playwright
-    python -m unittest discover -s tests
+With the server running, install Playwright (`python -m pip install playwright`) and run `python -m unittest discover -s tests`. Tests use installed Chrome headlessly and mock Sign-Speak.
 
-Run them while `python app.py` is running. They use the installed Google Chrome, without a window, and never call Sign-Speak.
+## Licenses
+
+- [MediaPipe Tasks Vision and the pose and face landmark models](static/vision/LICENSE) · Apache-2.0
+- Alibaba AV-MossFormer2 and [ClearerVoice-Studio code](lips/model/LICENSE) · Apache-2.0

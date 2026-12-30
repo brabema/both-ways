@@ -69,12 +69,13 @@ async function availability() {
       $("startLive").disabled = $("videoChoice").disabled = false;
       return;
     }
-    startNotice("Live translation needs a Sign-Speak key. You can watch the sample without one.");
+    startNotice("Only live translation needs a Sign-Speak key.");
   } catch {
     startNotice("Cannot reach the server. You can still watch the sample.");
   }
   $("startLive").hidden = $("videoChoice").hidden = true;
   $("sample").classList.add("primary");
+  $("phoneChoice").before($("sample"));
 }
 function startNotice(message) {
   $("startNotice").textContent = message;
@@ -90,7 +91,7 @@ $("phoneChoice").onclick = async () => {
     const response = await fetch("/api/phone");
     const { url, qr } = await response.json();
     if (!url || !qr) {
-      $("phoneHelp").textContent = "Start the app with python app.py --phone, then open this again.";
+      $("phoneHelp").textContent = "Restart the server with python app.py --phone, then open this again.";
       return;
     }
     $("phoneHelp").textContent = "";
@@ -136,7 +137,7 @@ function render() {
   $("answer").hidden = !typing || myTurn;
   $("useSpeech").disabled = switching || !!speaking;
   document.querySelector(".preview").hidden = takingTurns && !myTurn;
-  $("mute").hidden = typing || sample;
+  $("mute").hidden = typing || sample || (ready && !hasMic());
   if (phone) phoneControls();
   if (ready) {
     if (sample && paused) state("off", finished ? "Sample finished" : "Sample paused");
@@ -146,15 +147,17 @@ function render() {
     else if (!phone && (signing || pressed)) state("signing", "Signing…");
     else if (working) state("busy", "Translating…");
     else if (speaking) state("speaking", "Speaking…");
-    else if (phase === "return") state("ready", "Phone back");
+    else if (phase === "return") state("ready", "Hand it back");
     else if (phone && typing) state("ready", "They type");
-    else if (phone) state(!sample && (muted || !hasMic()) ? "off" : "listening", muted ? "Mic paused" : "They speak");
+    else if (phone && !sample && !hasMic()) state("off", "No mic");
+    else if (phone) state(muted ? "off" : "listening", muted ? "Mic paused" : "They speak");
     else if (pending) state("busy", "Check the translation");
     else if (listening) state("listening", "Listening");
     else state("ready", manual || takingTurns ? "Ready." : "Ready. Sign when you like.");
   }
   $("listening").textContent = !ready || sample || typing ? "" : !hasMic() ? "No microphone" : muted ? "Mic paused" :
-    speaking ? "Mic paused for voice" : "Listening";
+    speaking ? "Mic paused while speaking" : "Listening";
+  words("myTitle", pending ? "Preview" : "You said");
   const speechStatus = pending ? (pending.unsure ? "Not sure about this one" : "Check before speaking") :
     speaking ? "Speaking…" : "";
   if ($("speech").textContent !== speechStatus) $("speech").textContent = speechStatus;
@@ -235,8 +238,9 @@ async function speak(text) {
     else await live.say(text, $("voice").value);
   } catch (error) {
     if (token === speechToken) problem(error.name === "NotAllowedError" ?
-      "Sound was blocked. Allow sound in this browser and start again." :
-      "Could not play the voice. The sentence is still on screen.");
+      "Sound was blocked. Allow sound in this browser." :
+      error.message === "The Sign-Speak account is out of credit." ? error.message :
+      "Couldn’t play the audio. The text is still on screen.", false);
   } finally {
     if (token === speechToken) {
       speaking = null;
@@ -263,7 +267,7 @@ function correct() {
 }
 $("correct").onclick = () => {
   correct();
-  $("type").focus();
+  ($("compose").hidden ? $("type") : $("message")).focus();
 };
 for (const button of $("phrases").children) {
   button.onclick = () => {
@@ -336,11 +340,13 @@ function problem(message, retry = true, label = "Start again") {
     $("problem").textContent = "";
     if (retry) {
       disconnect();
+      $("state").focus();
       acquire(true);
     }
   };
   if (!ready) state("off", "Paused");
   render();
+  if (!ready) $("retry").focus();
 }
 function stopTracks(media) {
   for (const track of media?.getTracks() || []) track.stop();
@@ -351,8 +357,11 @@ function disconnect() {
   stopLips();
   generation++;
   clearGuide();
-  phase = "";
-  handLine = null;
+  // A reconnect must not reveal a draft to the person still holding the phone.
+  if (phase !== "return" || !pending) {
+    phase = "";
+    handLine = null;
+  }
   wakeLock?.release().catch(() => {});
   wakeLock = null;
   cameraTrack?.stop();
@@ -386,6 +395,8 @@ function end() {
   if (source?.startsWith("blob:")) URL.revokeObjectURL(source);
   source = null;
   active = sample = manual = muted = sound = typing = false;
+  phase = "";
+  handLine = null;
   lines = [];
   queue = [];
   pending = caption = null;
@@ -422,6 +433,7 @@ $("end").onclick = end;
 addEventListener("pagehide", end);
 
 function setReplyMode() {
+  document.querySelector(".transcript").setAttribute("aria-label", typing ? "Their typed answers" : "Their captions");
   $("theirTitle").textContent = typing ? "They typed" : "They say";
   document.querySelector(".captions use").setAttribute("href", typing ? "#keyboard" : "#mic");
   document.querySelector(".camera").setAttribute("aria-label", typing ? "Replies and signing" : "Your camera");
@@ -434,7 +446,7 @@ function enter(isSample) {
   $("withdraw").hidden = !agreed;
   if (source) document.querySelector(".captionSpace").before($("answer"));
   else document.querySelector(".preview").before($("answer"));
-  startNotice("");
+  if (!$("startLive").hidden) startNotice("");
   document.body.classList.add("active");
   popover($("settings"), true);
   if (phone) {
@@ -482,20 +494,22 @@ function sayQuestion() {
 function showConsent(view) {
   const signer = view === "signer", question = view === "question";
   consent.dataset.view = view;
-  $("consentTitle").textContent = signer ? "For the signer" : question ? "Hi, I'm Deaf." : "Details";
+  $("consentTitle").textContent = signer ? "For the signer" : question ? (selectedVideo ? "Hi!" : "Hi, I'm Deaf.") : "Details";
   consent.querySelector("use").setAttribute("href", signer ? "#hand" : question ? "#speaker" : "#info");
   $("facts").hidden = question;
   $("question").hidden = !question;
   $("agreement").hidden = $("age").hidden = !signer;
   $("back").hidden = signer;
   $("lipConsent").hidden = !lipsAllowed;
+  $("voicePrivacy").hidden = !signer;
+  $("typePrivacy").hidden = signer;
   $("picture").hidden = !phone || (signer && !lipsAllowed);
   $("picture").textContent = lipsAllowed ?
-    (signer ? "With their OK, our computer can use the speaker’s voice and mouth pictures to cut noise. It keeps neither." :
-      "Our computer can use your voice and mouth pictures to cut noise. It keeps neither. Sign-Speak gets your voice, never your picture. After the countdown, keep the camera on the signer.") :
+    (signer ? "With permission, our computer uses the speaker’s voice and mouth pictures to reduce noise. It saves neither." :
+      "Our computer can use your voice and mouth pictures to reduce noise. It saves neither. Sign-Speak gets your voice, never your picture. Keep the camera on the signer after the countdown.") :
     "When you speak, your picture stays on this phone. After the countdown, keep the camera on the signer.";
   $("sharing").textContent = signer ?
-    (phone ? "After the countdown, your" : "Your") + " camera video goes to Sign-Speak, a US company, to translate your signs." :
+    (phone ? "After the countdown, your" : "Your") + " video goes to Sign-Speak, a US company, to translate your signs." :
     "Your voice goes to Sign-Speak, a US company, for captions.";
   $("purpose").textContent = (phone ? "This phone" : "This app") + " turns your speech into text.";
   if (!consent.open) consent.showModal();
@@ -545,8 +559,9 @@ consent.oncancel = event => {
 addEventListener("popstate", () => { if (consent.open) closeConsent(false); });
 addEventListener("pagehide", () => { if (consent.open) closeConsent(false); });
 function answerQuestion(event) {
-  if (event.detail > 1) return; // A double-click is only one decision.
   const video = selectedVideo, byText = event.currentTarget === $("byText");
+  // A second tap near Start cannot grant mic access. Always honor a refusal.
+  if (!byText && event.detail > 1) return;
   closeConsent();
   if (active && byText) return;
   typing = byText;
@@ -601,9 +616,11 @@ $("useVideo").onclick = () => {
 function resetZoom() {
   $("preview").classList.remove("zoomed");
   $("zoom").textContent = "2×";
+  $("zoom").setAttribute("aria-label", "2× camera zoom");
 }
 $("zoom").onclick = () => {
   $("zoom").textContent = $("preview").classList.toggle("zoomed") ? "1×" : "2×";
+  $("zoom").setAttribute("aria-label", $("zoom").textContent + " camera zoom");
 };
 // The camera stays local through framing and countdown. Only beginSigning
 // attaches it to the call. A second track is never needed for the preview.
@@ -648,14 +665,14 @@ function phoneControls() {
   document.body.classList.toggle("returning", returning);
   $("guide").hidden = !myTurn;
   $("handover").hidden = !returning;
-  $("placement").hidden = myTurn || returning || sample || !!pending;
+  $("placement").hidden = !ready || myTurn || returning || sample || !!pending;
   if (returning) {
     words("translation", handLine && !handLine.private ? handLine.text : "");
     words("giveBack", handLine && !handLine.private && speaking ? "" :
       handLine || $("check").checked || !working ? returnPrompt : "Translating…");
   }
-  $("turn").disabled = !ready || sample;
-  $("turn").setAttribute("aria-disabled", switching || (!phase && !!(pending || speaking)) || !ready || sample);
+  $("turn").disabled = (!ready && !returning) || sample;
+  $("turn").setAttribute("aria-disabled", switching || (!phase && !!(pending || speaking)) || $("turn").disabled);
   const label = returning ? "I have it" : setup ? "Cancel" : myTurn ? "Done" : "Sign";
   $("turn").querySelector("span").textContent = label;
   $("turn").querySelector("use").setAttribute("href", setup ? "#undo" : myTurn || returning ? "#tick" : "#hand");
@@ -753,7 +770,7 @@ $("turn").onclick = () => {
     words("translation", "");
     render();
     showLines(lines);
-    if (pending) $("approve").focus();
+    if (pending) (ready ? $("approve") : $("retry")).focus();
     return;
   }
   if (!myTurn) phase = "setup";
@@ -832,10 +849,11 @@ async function switchCamera(sign, flip = false) {
           problem("Camera disconnected. Start again.");
         };
         break;
-      } catch {
+      } catch (error) {
         if (token !== generation) return;
         cameraTrack?.stop();
         cameraTrack = preview.srcObject = null;
+        if (error.name === "NotAllowedError") break;
       }
     }
     if (!cameraTrack && (sign || !typing)) {
@@ -911,6 +929,7 @@ async function replay() {
 $("again").onclick = replay;
 async function acquire(retrying = false) {
   const token = ++generation;
+  $("noMic").hidden = true;
   state("busy", source ? "Preparing video…" : typing ? "Connecting…" : "Waiting for camera…");
   render();
   try {
@@ -958,7 +977,8 @@ async function acquire(retrying = false) {
   $("noMic").hidden = hasMic();
   if (phone && !hasMic() && !cameraTrack) {
     disconnect();
-    problem("Allow camera or microphone access in your browser and try again.");
+    $("noMic").hidden = true;
+    problem("Check your camera and microphone permissions, then try again.");
     return;
   }
   for (const track of stream.getTracks()) {
@@ -1146,6 +1166,7 @@ function startSample() {
   steps.push([() => { if (lines.at(-1)?.text === "Thursday afternoon.") correct(); }, 4100]);
   sign("Tuesday afternoon, please.");
   hear(3, "Tuesday at two works. See you then!");
+  $("sound").setAttribute("aria-pressed", sound);
   $("sound").textContent = sound ? "Sound on" : "Sound off";
   $("pause").textContent = "Pause";
   changed();
@@ -1179,6 +1200,7 @@ $("pause").onclick = () => {
 $("sound").onclick = () => {
   sound = !sound;
   if (!sound) window.speechSynthesis?.cancel();
+  $("sound").setAttribute("aria-pressed", sound);
   $("sound").textContent = sound ? "Sound on" : "Sound off";
 };
 

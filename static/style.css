@@ -168,7 +168,7 @@ select { padding-inline: 10px }
   h1 { font-size: max(1.7rem, 8.15vw); text-align: center }
   h1 br { display: none }
   h1 span::before { content: " " }
-  .lead { font-size: clamp(1rem, 4.7vw, 1.2rem); text-align: center }
+  .lead { font-size: clamp(1rem, 4.7vw, 1.2rem); text-align: center; text-wrap: balance }
   .choices button { min-height: 52px }
   .choices button.primary { padding-inline: 6px }
 }
@@ -177,6 +177,8 @@ select { padding-inline: 10px }
   #theme { font-size: .83rem }
   .choices button { font-size: .93rem }
   .choices button.primary { font-size: 1rem }
+  #startNotice { padding: 8px; font-size: .94rem }
+  footer { padding-block: 12px }
 }
 /* Conversation */
 .active { height: 100dvh; padding: 0 var(--pad) var(--gap); gap: var(--gap) }
@@ -220,12 +222,12 @@ h2 span { font-size: 1rem; color: var(--soft); font-weight: 600; margin-left: au
 }
 #state,#checkLabel { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; font-weight: 650 }
 #state { font-size: 1.14rem }
-#state::before { content: "✓"; font-size: 1rem; width: 1.5em; height: 1.5em; flex: none; display: grid; place-items: center; color: white; background: #1249c9; border-radius: 50% }
-#state[data-kind=signing]::before { content: "●"; color: #10254a; background: #ffd038; animation: pulse 1.2s ease-in-out infinite }
-#state[data-kind=speaking]::before { content: ")))"; animation: pulse 1s ease-in-out infinite }
-#state[data-kind=busy]::before { content: "…"; border-radius: 5px }
+#state::before { content: "✓" / ""; font-size: 1rem; width: 1.5em; height: 1.5em; flex: none; display: grid; place-items: center; color: white; background: #1249c9; border-radius: 50% }
+#state[data-kind=signing]::before { content: "●" / ""; color: #10254a; background: #ffd038; animation: pulse 1.2s ease-in-out infinite }
+#state[data-kind=speaking]::before { content: ")))" / ""; animation: pulse 1s ease-in-out infinite }
+#state[data-kind=busy]::before { content: "…" / ""; border-radius: 5px }
 #state[data-kind=listening]::before { content: ""; background: var(--blue); mask: url("mic.svg") center/contain no-repeat }
-#state[data-kind=off]::before { content: "■"; background: var(--soft) }
+#state[data-kind=off]::before { content: "■" / ""; background: var(--soft) }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px var(--paper) } }
 @media (prefers-reduced-motion: reduce) { *::before { animation: none !important } }
 #noMic { text-align: center; font-size: .94rem }
@@ -250,6 +252,7 @@ del { text-decoration-thickness: .095em }
 .replies button,form button { min-height: 54px }
 #type { background: var(--wash); color: var(--blue) }
 form input { min-width: 0; font-size: 1.2rem }
+#message::placeholder { color: var(--soft); opacity: 1 }
 @media (max-width: 1000px) {
   :root { --pad: 14px; --gap: 10px }
   .replies button { padding: 8px }
@@ -319,7 +322,7 @@ form input { min-width: 0; font-size: 1.2rem }
 .large #start { grid-template-columns: minmax(0, 1fr); max-width: 760px }
 .large .intro { max-width: none }
 .large h1 { font-size: min(15vw, 4rem) }
-.large h1 span { white-space: normal }
+.large h1 span { white-space: nowrap; display: inline-block }
 .large .art { position: static; width: min(55%, 310px); grid-row: 1; margin-inline: auto }
 .large .tools { flex-wrap: wrap }
 .large .board { grid-template-rows: minmax(0, 1fr) 220px }
@@ -373,7 +376,11 @@ form input { min-width: 0; font-size: 1.2rem }
 .phone #demo { grid-row: 1 }
 .phone #alert { grid-row: 2 }
 .phone .notice { margin: 0 6px 5px; line-height: 1.2; font-size: clamp(13px, .88rem, 18px); flex-wrap: nowrap }
-.phone .notice button { padding-inline: 7px }
+.phone .notice button { padding-inline: 7px; overflow-wrap: normal }
+@media (max-width: 365px) {
+  .phone.large #demo { display: grid; grid-template-columns: 1fr 1fr; gap: 4px }
+  .phone.large #demo strong { grid-column: 1 / -1 }
+}
 .phone .board {
   display: grid; grid-column: 1; grid-row: 3; grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0;
@@ -437,6 +444,7 @@ form input { min-width: 0; font-size: 1.2rem }
   .phone #turn { grid-area: 5 / 2; margin: 6px 7px 2px; min-height: 54px }
   .phone #compose:not([hidden]) + #turn { display: none }
   .phone #compose button { padding-inline: 7px }
+  .phone #message { padding-inline: 8px; font-size: clamp(18px, 1.2rem, 24px) }
   .phone .captions { padding-block: 5px; gap: 3px }
   .phone #noise:not(:empty) { padding: 4px 7px }
   .phone .history { font-size: clamp(18px, 1.18rem, 25px) }
@@ -488,7 +496,7 @@ form input { min-width: 0; font-size: 1.2rem }
   color: var(--soft); line-height: 1.1; text-wrap: balance;
 }
 .phone #placement [aria-pressed=true] { border-color: var(--blue); background: var(--paper); color: var(--blue) }
-#placement [aria-pressed=true]::before { content: "✓"; font-weight: 800 }
+#placement [aria-pressed=true]::before { content: "✓" / ""; font-weight: 800 }
 .phone:is(.signing,.returning) :is(.replies,#compose), .phone.returning .camera { display: none }
 .phone:is(.signing,.returning) #turn { grid-column: 1 / -1; margin-inline: var(--edge); font-size: var(--reading) }
 .phone.signing .board {
@@ -544,4 +552,35 @@ form input { min-width: 0; font-size: 1.2rem }
   .phone.returning #handover { grid-area: 1 / 1 }
   .phone.returning .captions { grid-area: 1 / 2 }
   .phone #placement { margin-block: 0 }
+}
+
+/* Keep captions and the last translation together on short landscape screens. */
+@media (orientation: landscape) and (max-height: 370px) {
+  .phone.active {
+    --label: clamp(15px, .96rem, 18px); --reading: clamp(28px, 1.75rem, 36px); --edge: 8px;
+    padding-bottom: max(2px, env(safe-area-inset-bottom));
+  }
+  .phone.active header { min-height: 48px; padding-block: 0 }
+  .phone:not(.signing,.returning) .camera { grid-row: 1 }
+  .phone .captions { padding-block: 2px; gap: 2px }
+  .phone #current:empty::before { content: "Their words" }
+  .phone .mine {
+    grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto; padding: 2px 8px; gap: 1px 6px;
+  }
+  .phone .mine h2 { grid-column: 1 }
+  .phone .history { grid-column: 1; max-height: 1lh; margin: 0 }
+  .phone .history strong, .phone #speech { font-size: var(--label); padding-block: 0 }
+  .phone .mine:has(#correct[hidden]) .history { grid-column: 1 / -1 }
+  .phone .decisions { grid-area: 1 / 2 / 3; gap: 4px }
+  .phone .decisions button { padding-inline: 5px; white-space: nowrap }
+  .phone #approve { min-width: 48px }
+  .phone #correct svg, .phone #type svg, .phone .mine h2 svg { display: none }
+  .phone .transcript { font-size: var(--reading) }
+  .phone #noise:not(:empty) { font-size: min(.95rem, 17px); padding: 2px 5px }
+  .phone #turn { min-height: 48px; font-size: var(--reading); padding-block: 0 }
+  .phone #answer { padding: 0 4px; gap: 2px; grid-template-rows: minmax(44px, 1fr) auto }
+  .phone #reply { padding: 4px; font-size: min(1.35rem, 24px) }
+  .phone #useSpeech { padding: 0 }
+  .phone #session:has(#alert:not([hidden])) #placement { display: none }
 }

@@ -51,6 +51,9 @@ export class Live extends EventTarget {
       this.#secret = secret;
       const pc = this.#pc = new RTCPeerConnection({ iceServers: ice_servers });
       const channel = this.#channel = pc.createDataChannel("sign-speak-events");
+      channel.onclose = () => {
+        if (!this.#ended && pc === this.#pc) this.#fail("The connection was lost. Start again.");
+      };
       channel.onmessage = e => { if (pc === this.#pc) this.#receive(JSON.parse(e.data)); };
       pc.onconnectionstatechange = () => {
         if (pc === this.#pc && pc.connectionState === "failed") this.#fail("The connection was lost. Start again.");
@@ -65,14 +68,17 @@ export class Live extends EventTarget {
       if (mic) this.#listenForNoise(mic);
       await pc.setLocalDescription(await pc.createOffer());
       await gathered(pc);
+      if (this.#ended) return;
       const answer = await fetch(HOST + "/v1/realtime/calls", {
         method: "POST", body: pc.localDescription.sdp,
         headers: { Authorization: "Bearer " + secret, "Content-Type": "application/sdp" }
       });
+      if (answer.status === 402) throw new Error("The Sign-Speak account is out of credit.");
       if (answer.status !== 201) throw new Error("Sign-Speak did not accept the call. Try again.");
       this.#url = new URL(answer.headers.get("Location"), HOST).href;
       if (this.#ended) return this.#hangUp();
       await pc.setRemoteDescription({ type: "answer", sdp: sharp(await answer.text()) });
+      if (this.#ended) return;
       this.#timer = setTimeout(() => { if (this.state === "connecting") this.#fail("Sign-Speak did not answer. Try again."); }, 20000);
     } catch (error) {
       if (!this.#ended) this.#fail(error instanceof TypeError ? "The connection failed. Check the internet connection." : error.message);

@@ -293,6 +293,21 @@ class Interface(unittest.TestCase):
         self.shot("typing-large")
         self.fit()
 
+    def test_phone_fast_refusal(self):
+        # On a 320 px screen Chrome can count Start and the next tap as a double tap.
+        p = self.page
+        p.set_viewport_size(dict(width=320,height=568))
+        p.tap("#startLive")
+        p.tap("#agree")
+        p.dispatch_event("#yes","click",{"detail":2})
+        self.no_requests()
+        p.dispatch_event("#byText","click",{"detail":2})
+        expect(p.locator("#reply")).to_be_visible()
+        p.tap("#useSpeech")
+        p.go_back()
+        expect(p.locator("#consent")).to_be_hidden()
+        self.assertEqual(p.evaluate("[asking,mediaRequests,sessionStarts]"),[False,0,1])
+
     def test_phone_typing(self):
         p = self.page
         self.cameras()
@@ -1009,7 +1024,14 @@ class Interface(unittest.TestCase):
             expect(p.locator("#handover")).to_be_visible()
             expect(p.locator("#translation")).to_be_empty()
             self.assertNotIn("Private sentence",p.locator("body").inner_text())
+            if review:
+                self.emit("problem","The connection was lost. Start again.")
+                expect(p.locator("#retry")).to_be_focused()
+                p.tap("#retry")
+                expect(p.locator("#state")).to_have_text("Hand it back")
+                self.assertNotIn("Private sentence",p.locator("body").inner_text())
             p.tap("#turn")
+            expect(p.locator("#history .last")).to_have_text("Private sentence")
             expect(p.locator("#approve")).to_be_focused()
             p.tap("#approve")
             p.evaluate("bothways.live.finish(true)")
@@ -1120,6 +1142,10 @@ class Interface(unittest.TestCase):
             self.fit()
             self.assertTrue(p.locator(".transcript").evaluate("e => e.clientHeight+1>=parseFloat(getComputedStyle(e).lineHeight)"))
             self.assertTrue(p.locator("#turn").evaluate("e => e.scrollWidth <= e.clientWidth"))
+        p.set_viewport_size(dict(width=568,height=320))
+        self.fit()
+        self.assertTrue(p.locator(".transcript").evaluate("e => e.clientHeight+1>=parseFloat(getComputedStyle(e).lineHeight)"))
+        p.set_viewport_size(dict(width=390,height=844))
         p.tap("#approve")
         expect(p.locator("#state")).to_have_text("Speaking…")
         p.tap("#correct")
@@ -1238,11 +1264,11 @@ class Interface(unittest.TestCase):
         p.tap("#turn")
         self.emit("working",False)
         p.tap("#turn")
-        expect(p.locator("#state")).to_have_text("They speak")
+        expect(p.locator("#state")).to_have_text("No mic")
         p.tap("#options")
         expect(p.locator("#partner")).to_be_hidden()
         expect(p.locator("#manual")).to_be_hidden()
-        expect(p.locator("#mute")).to_be_disabled()
+        expect(p.locator("#mute")).to_be_hidden()
         p.check("#check")
         self.shot("phone-options")
         p.keyboard.press("Escape")
@@ -1439,6 +1465,42 @@ class Interface(unittest.TestCase):
         self.assertTrue(p.evaluate("!bothways.live.opts && !bothways.live.calls.length"))
         p.click("#end")
         expect(p.locator("#sample.primary")).to_be_visible()
+        expect(p.locator("#startNotice")).to_contain_text("key")
+
+    def test_interrupted_call(self):
+        # Exercise the real connection code, keeping every request inside this page.
+        self.fake = False
+        self.go()
+        result = self.page.evaluate("""async () => {
+          const live=bothways.live, stream=new MediaStream(), problems=[];
+          live.addEventListener("problem",e=>problems.push(e.detail));
+          let calls=0, channel, status=402, cancel=true;
+          window.fetch=async (url,options)=>{
+            if (url==="/api/session") return Response.json({ice_servers:[]});
+            if (options.method==="DELETE") return new Response();
+            calls++;
+            return new Response("",{status,headers:{Location:"/mock"}});
+          };
+          window.RTCPeerConnection=class {
+            iceGatheringState="complete";
+            createDataChannel(){return channel={}}
+            addTrack(){return {}} addTransceiver(){}
+            createOffer(){} setLocalDescription(){} close(){}
+            addEventListener(){if(cancel) live.stop()}
+            localDescription={sdp:""};setRemoteDescription(){}
+          };
+          await live.start({stream});
+          const afterEnd=calls;
+          cancel=false;
+          await live.start({stream});
+          status=201;
+          await live.start({stream});
+          channel.onmessage({data:JSON.stringify({type:"session.admitted"})});
+          channel.onclose();
+          return [afterEnd,calls,problems,live.state];
+        }""")
+        self.assertEqual(result, [0,2,["The Sign-Speak account is out of credit.",
+                                      "The connection was lost. Start again."],"ended"])
 
     def test_idle_and_problem(self):
         p = self.page

@@ -47,7 +47,7 @@
   <main id="start">
     <div class="intro">
       <h1>You sign.<br><span>They speak.<svg viewBox="0 0 200 16" preserveAspectRatio="none" aria-hidden="true"><path fill="#ffd038" stroke="none" d="M1 12Q70-6 183 5q21 2 14 7Q94 5 6 16Q0 16 1 12Z"/></svg></span></h1>
-      <p class="lead">Your ASL is spoken aloud in English.<br>Their words appear as live captions.</p>
+      <p class="lead">They hear a translation of your ASL.<br>You read live captions in English.</p>
       <p id="startNotice" role="status" hidden></p>
       <div class="choices">
         <button id="startLive" class="primary" disabled><svg aria-hidden="true"><use href="#camera"/></svg>Start</button>
@@ -58,7 +58,7 @@
     </div>
     <img class="art" src="/conversation.svg" alt="Two people signing and speaking across a counter." width="640" height="534">
   </main>
-  <footer><svg aria-hidden="true"><use href="#info"/></svg>Machine translation. For medical, legal or emergency situations, ask for a qualified interpreter.</footer>
+  <footer><svg aria-hidden="true"><use href="#info"/></svg>Machine translation. For medical, legal, or emergency situations, ask for a qualified interpreter.</footer>
   <dialog id="phoneDialog" aria-labelledby="phoneTitle">
     <h2 id="phoneTitle">Use a phone</h2>
     <p id="phoneHelp" role="status"></p>
@@ -67,7 +67,7 @@
       <ol>
         <li>Connect the phone to the same Wi-Fi.</li>
         <li>Scan the code.</li>
-        <li>The phone warns about the certificate, because this computer made it itself. Choose Advanced and continue.</li>
+        <li>This computer made its own certificate. If your phone shows a warning, check that the address matches the one below before you continue.</li>
       </ol>
       <p id="address" tabindex="0"></p>
     </div>
@@ -75,7 +75,7 @@
   </dialog>
   <dialog id="videoDialog" aria-labelledby="videoTitle">
     <h2 id="videoTitle">Use a video as the camera</h2>
-    <p>The person in the video must have agreed to share it with Sign-Speak.</p>
+    <p>The signer must have agreed to share the video with Sign-Speak, a US company that may keep it and use it to train AI.</p>
     <button id="useSample" hidden>Sample signer (AI-generated)</button>
     <label>Choose a local video<input type="file" id="file" accept="video/*"></label>
     <p id="selection" role="status"></p>
@@ -89,9 +89,11 @@
     </div>
     <div id="facts">
       <p id="sharing"></p>
-      <p>Sign-Speak may keep it for good and use it to train its AI.</p>
+      <p id="voicePrivacy">Sign-Speak also gets the messages you ask it to say aloud.</p>
+      <p>Sign-Speak may keep what you share for good and use it to train its AI.</p>
       <p id="age">You must be 13 or older.</p>
-      <p id="picture">When you speak, your picture stays on this phone. After the countdown, keep the camera on the signer.</p>
+      <p id="picture"></p>
+      <p id="typePrivacy">If you choose to type, the mic stays off and your replies stay on this device.</p>
       <div class="policies">
         <a href="https://www.sign-speak.com/legal/customer" target="_blank" rel="noopener">Terms</a>
         <a href="https://sign-speak.com/legal/privacy" target="_blank" rel="noopener">Privacy policy</a>
@@ -121,7 +123,7 @@
     <h1 class="sr">Both Ways conversation</h1>
     <div class="notice" id="demo" hidden>
       <strong>Sample conversation. Nothing is being translated.</strong>
-      <button id="sound">Sound off</button><button id="pause">Pause</button>
+      <button id="sound" aria-pressed="false">Sound off</button><button id="pause">Pause</button>
     </div>
     <div class="notice" id="alert" hidden><span id="problem" role="alert"></span><button id="retry">Start again</button></div>
     <div class="board">
@@ -153,8 +155,8 @@
           <video id="preview" autoplay playsinline muted></video>
           <img id="scene" src="/conversation.svg" alt="" hidden>
           <span id="sourceLabel" hidden>Video instead of camera</span>
-          <button id="zoom" hidden>2×</button>
-          <button id="flip" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6M21 13A9 9 0 0 1 5 18l-2-3m0 6v-6h6"/></svg>Flip</button>
+          <button id="zoom" aria-label="2× camera zoom" hidden>2×</button>
+          <button id="flip" aria-label="Flip camera" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6M21 13A9 9 0 0 1 5 18l-2-3m0 6v-6h6"/></svg>Flip</button>
         </div>
         <div class="cameraControls">
           <p id="state" role="status" aria-live="polite" tabindex="-1"><span></span></p>
@@ -166,7 +168,7 @@
         </div>
       </section>
       <section class="mine panel">
-        <h2><svg aria-hidden="true"><use href="#speaker"/></svg>You said<span id="speech" role="status"></span></h2>
+        <h2><svg aria-hidden="true"><use href="#speaker"/></svg><b id="myTitle">You said</b><span id="speech" role="status"></span></h2>
         <div class="history" id="history" tabindex="0" role="region" aria-label="Your sentences"></div>
         <div class="decisions">
           <button id="approve" class="primary" hidden>Say it</button>
@@ -186,7 +188,7 @@
       <button id="type"><svg aria-hidden="true"><use href="#keyboard"/></svg><span>Type instead</span></button>
     </div>
     <form id="compose" hidden>
-      <input id="message" aria-label="Your message" maxlength="600" placeholder="Type your message" autocomplete="off" required>
+      <input id="message" aria-label="Your message to say aloud" maxlength="600" placeholder="Message" autocomplete="off" required>
       <button class="primary" id="send">Say it</button><button type="button" id="closeType">Cancel</button>
     </form>
     <button id="turn" class="primary" hidden><svg aria-hidden="true"><use href="#hand"/></svg><span>Sign</span></button>
