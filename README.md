@@ -50,4 +50,4 @@ The phone view was tested at phone size in a desktop browser, not yet on a real 
     pip install playwright
     python -m unittest discover -s tests
 
-They use the installed Google Chrome, without a window, and never call Sign-Speak.
+Run them while `python app.py` is running. They use the installed Google Chrome, without a window, and never call Sign-Speak.
